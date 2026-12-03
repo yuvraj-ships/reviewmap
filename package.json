@@ -13,13 +13,16 @@
     "build:node": "tsup",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build:node"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p vscode",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build:node",
+    "build:vscode": "tsup --config vscode/tsup.config.ts",
+    "package:vscode": "npm run build:vscode && cd vscode && npx -y @vscode/vsce@3 package --no-dependencies"
   },
   "devDependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@types/node": "^22.20.7",
+    "@types/vscode": "^1.90.0",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",

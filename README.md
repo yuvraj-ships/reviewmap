@@ -122,11 +122,12 @@ They're also tabs in the web app, MCP tools for agents (`check_scope`, `describe
 the Action's comment. Scope is checked against the pull request's own title and description.
 It's word matching, not AI, so it explains every call and won't flag anything when the task matches no file at all.
 
-## Five ways to use it
+## Six ways to use it
 
 | | Good for |
 | --- | --- |
 | [Web app](#web-app) | Pasting a diff or a public PR link and clicking around the map |
+| [VS Code](#vs-code) | Your branch in review order while you work, with flags on the lines |
 | [GitHub Action](#github-action) | A comment on every pull request, so reviewers start in the right place |
 | [Command line](#command-line) | Checking your own branch before you push, or failing CI on critical changes |
 | [MCP server](#mcp-server) | Letting Claude Code, Cursor and other agents check their own work |
@@ -147,6 +148,16 @@ Paste the output of `git diff`, drop a `.patch` file, or paste a public GitHub P
 Link straight to a public PR with `https://yuvraj-ships.github.io/reviewmap/#/pr/OWNER/REPO/NUMBER`.
 For PR links it also reads the repo's [`.reviewmap.json`](#your-own-settings-reviewmapjson), and if someone already reviewed the PR,
 it offers to show only what changed since that review.
+
+### VS Code
+
+A **Review Map** sidebar lists the files your branch changes, riskiest first, with each flag on the line it's about
+(squiggles and the Problems panel). "Did the AI cheat?" findings sit at the top. The status bar shows the overall level,
+and the command palette has the scope check, PR description, split plan, checklist, "since my last review",
+the launch check and the Claude Code seatbelt. It updates when you save. See [vscode/](vscode/).
+
+To try it before it's on the Marketplace, build it with `npm run package:vscode` and run
+`code --install-extension vscode/reviewmap-0.1.0.vsix`.
 
 ### GitHub Action
 
@@ -306,6 +317,7 @@ npm install
 npm run dev          # web app
 npm test
 npm run build:node   # CLI to lib/, Action to action/
+npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 ```
 
 ## Next

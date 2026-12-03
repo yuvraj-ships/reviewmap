@@ -25,6 +25,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:node
+      - run: npm run build:vscode
       - name: CLI smoke test
         run: node lib/cli.js --version && node lib/cli.js --base HEAD && node lib/cli.js mcp < /dev/null
       - name: Action bundle is up to date

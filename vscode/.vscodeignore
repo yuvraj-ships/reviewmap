@@ -1,0 +1,6 @@
+src/**
+tsconfig.json
+tsup.config.ts
+*.vsix
+node_modules/**
+.gitignore

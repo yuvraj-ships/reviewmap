@@ -1,0 +1,130 @@
+{
+  "name": "reviewmap",
+  "displayName": "Review Map",
+  "description": "See which changes need a careful look before you read the diff. Catches coding agents that cheat or wander off task, writes your PR description, and checks if your app is safe to launch. Rule-based, nothing uploaded.",
+  "version": "0.1.0",
+  "publisher": "yuvraj-ships",
+  "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://yuvraj-ships.github.io/reviewmap/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yuvraj-ships/reviewmap.git",
+    "directory": "vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/yuvraj-ships/reviewmap/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters",
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "code review",
+    "pull request",
+    "diff",
+    "git",
+    "ai",
+    "claude code",
+    "copilot",
+    "cursor",
+    "security",
+    "supabase"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:.git"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Review Map runs git in your workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "reviewmap",
+          "title": "Review Map",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "reviewmap": [
+        {
+          "id": "reviewmap.view",
+          "name": "Review order",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "commands": [
+      { "command": "reviewmap.refresh", "title": "Refresh", "category": "Review Map", "icon": "$(refresh)" },
+      { "command": "reviewmap.pickBase", "title": "Compare with…", "category": "Review Map", "icon": "$(git-compare)" },
+      { "command": "reviewmap.cheat", "title": "Did the AI cheat?", "category": "Review Map", "icon": "$(eye)" },
+      { "command": "reviewmap.scope", "title": "Did it stay on task?", "category": "Review Map" },
+      { "command": "reviewmap.describe", "title": "Write a PR description", "category": "Review Map" },
+      { "command": "reviewmap.split", "title": "Split a big change", "category": "Review Map" },
+      { "command": "reviewmap.copyChecklist", "title": "Copy review checklist", "category": "Review Map" },
+      { "command": "reviewmap.markReviewed", "title": "Mark as reviewed", "category": "Review Map" },
+      { "command": "reviewmap.sinceLast", "title": "Show only changes since my last review", "category": "Review Map", "icon": "$(history)" },
+      { "command": "reviewmap.showAll", "title": "Show all changes", "category": "Review Map", "icon": "$(list-flat)" },
+      { "command": "reviewmap.launchCheck", "title": "Launch check: is this app safe to put online?", "category": "Review Map", "icon": "$(rocket)" },
+      { "command": "reviewmap.seatbelt", "title": "Add the seatbelt for Claude Code", "category": "Review Map" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "reviewmap.refresh", "when": "view == reviewmap.view", "group": "navigation@1" },
+        { "command": "reviewmap.pickBase", "when": "view == reviewmap.view", "group": "navigation@2" },
+        { "command": "reviewmap.sinceLast", "when": "view == reviewmap.view && !reviewmap.sinceOnly", "group": "navigation@3" },
+        { "command": "reviewmap.showAll", "when": "view == reviewmap.view && reviewmap.sinceOnly", "group": "navigation@3" },
+        { "command": "reviewmap.cheat", "when": "view == reviewmap.view", "group": "1_check@1" },
+        { "command": "reviewmap.scope", "when": "view == reviewmap.view", "group": "1_check@2" },
+        { "command": "reviewmap.launchCheck", "when": "view == reviewmap.view", "group": "1_check@3" },
+        { "command": "reviewmap.describe", "when": "view == reviewmap.view", "group": "2_pr@1" },
+        { "command": "reviewmap.split", "when": "view == reviewmap.view", "group": "2_pr@2" },
+        { "command": "reviewmap.copyChecklist", "when": "view == reviewmap.view", "group": "2_pr@3" },
+        { "command": "reviewmap.markReviewed", "when": "view == reviewmap.view", "group": "3_review@1" },
+        { "command": "reviewmap.seatbelt", "when": "view == reviewmap.view", "group": "4_agent@1" }
+      ]
+    },
+    "configuration": {
+      "title": "Review Map",
+      "properties": {
+        "reviewmap.base": {
+          "type": "string",
+          "default": "",
+          "description": "Branch, tag or commit to compare with. Empty means the repository's default branch. You can also pick one from the view's Compare with… button."
+        },
+        "reviewmap.problems": {
+          "type": "string",
+          "enum": ["off", "low", "medium", "high", "critical"],
+          "default": "medium",
+          "description": "Show review flags at this level and above in the Problems panel and as squiggles in the editor. \"Did the AI cheat?\" findings are always shown unless this is off."
+        },
+        "reviewmap.refreshOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Update the review order when you save a file."
+        },
+        "reviewmap.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the review level in the status bar."
+        },
+        "reviewmap.onlinePackageChecks": {
+          "type": "boolean",
+          "default": true,
+          "description": "In the launch check, look package names up on npm and PyPI to catch made-up and misspelled packages. Only the names are sent."
+        }
+      }
+    }
+  }
+}
