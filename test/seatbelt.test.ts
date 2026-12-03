@@ -93,17 +93,17 @@ describe('seatbelt: file writes', () => {
 });
 
 describe('seatbelt: Claude Code hook', () => {
-  it('answers PreToolUse with exit code 2 and a reason', () => {
-    const r = runHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf ~' } }));
+  it('answers PreToolUse with exit code 2 and a reason', async () => {
+    const r = await runHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf ~' } }));
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('rm-everything');
-    expect(runHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } })).code).toBe(0);
-    expect(runHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '.env' } })).code).toBe(0);
-    expect(runHook('not json').code).toBe(0);
+    expect((await runHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }))).code).toBe(0);
+    expect((await runHook(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '.env' } }))).code).toBe(0);
+    expect((await runHook('not json')).code).toBe(0);
   });
 
-  it('never loops on Stop', () => {
-    expect(runHook(JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true })).code).toBe(0);
+  it('never loops on Stop', async () => {
+    expect((await runHook(JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true }))).code).toBe(0);
   });
 
   it('installs and removes itself without touching other settings', () => {

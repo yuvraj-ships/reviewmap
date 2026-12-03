@@ -1556,6 +1556,41 @@ var COMMAND_RULES = [
   { id: "kill-everything", test: /\bkill\s+-9\s+-1\b|\bkillall\s+-9\b|\bpkill\s+-9\s+-u\b|\bshutdown\b|\breboot\b|\bStop-Computer\b|\bRestart-Computer\b/, why: "This stops every process or shuts the machine down." }
 ];
 
+// src/core/packages.ts
+var POPULAR_NPM = new Set(
+  `react react-dom next vue nuxt svelte @sveltejs/kit astro angular @angular/core solid-js preact vite webpack rollup esbuild tsup turbo parcel babel @babel/core typescript ts-node tsx
+  express fastify koa hono @hono/node-server nestjs @nestjs/core body-parser cors helmet morgan cookie-parser express-session multer compression dotenv cross-env nodemon concurrently
+  axios node-fetch got ky undici superagent socket.io socket.io-client ws graphql apollo-server @apollo/client urql graphql-request trpc @trpc/server @trpc/client
+  lodash lodash-es underscore ramda date-fns dayjs moment luxon uuid nanoid zod yup joi ajv valibot class-validator chalk kleur picocolors commander yargs inquirer prompts ora debug ms
+  semver glob fast-glob globby minimatch rimraf mkdirp fs-extra chokidar execa shelljs cheerio jsdom puppeteer playwright @playwright/test selenium-webdriver
+  prisma @prisma/client drizzle-orm drizzle-kit mongoose mongodb pg mysql mysql2 sqlite3 better-sqlite3 sequelize typeorm knex redis ioredis @upstash/redis @supabase/supabase-js @supabase/ssr firebase firebase-admin
+  stripe @stripe/stripe-js @stripe/react-stripe-js openai @anthropic-ai/sdk @google/generative-ai @google/genai ai @ai-sdk/openai @ai-sdk/anthropic @ai-sdk/react langchain @langchain/core @langchain/openai replicate groq-sdk cohere-ai @pinecone-database/pinecone @mistralai/mistralai ollama
+  resend nodemailer @sendgrid/mail twilio jsonwebtoken jose bcrypt bcryptjs argon2 passport passport-jwt passport-local next-auth @auth/core @clerk/nextjs @clerk/clerk-react lucia better-auth @kinde-oss/kinde-auth-nextjs
+  tailwindcss postcss autoprefixer sass less styled-components @emotion/react @emotion/styled clsx classnames tailwind-merge class-variance-authority framer-motion motion gsap three @react-three/fiber @react-three/drei
+  @radix-ui/react-dialog @radix-ui/react-slot @headlessui/react @mui/material @chakra-ui/react antd lucide-react react-icons @heroicons/react sonner react-hot-toast react-toastify cmdk vaul
+  react-router react-router-dom @tanstack/react-query @tanstack/react-table @tanstack/react-router swr zustand jotai recoil redux @reduxjs/toolkit react-redux mobx immer xstate
+  react-hook-form @hookform/resolvers formik react-select react-datepicker react-dropzone recharts chart.js react-chartjs-2 d3 echarts @tiptap/react quill react-markdown marked markdown-it remark rehype gray-matter mdx-bundler
+  eslint prettier @typescript-eslint/parser @typescript-eslint/eslint-plugin eslint-config-next eslint-plugin-react eslint-plugin-react-hooks husky lint-staged vitest jest @testing-library/react @testing-library/jest-dom mocha chai sinon supertest msw cypress nock ts-jest @types/node @types/react @types/react-dom @types/express @types/jest
+  sharp jimp pdfkit pdf-lib pdfjs-dist xlsx papaparse csv-parse exceljs qrcode jszip archiver formidable busboy mime mime-types sanitize-html dompurify isomorphic-dompurify xss validator marked-react
+  winston pino bunyan @sentry/node @sentry/nextjs @sentry/react posthog-js @vercel/analytics @vercel/og @vercel/kv @vercel/postgres @vercel/blob @neondatabase/serverless @planetscale/database @libsql/client @aws-sdk/client-s3 aws-sdk @google-cloud/storage cloudinary uploadthing @uploadthing/react
+  expo react-native expo-router @react-navigation/native react-native-reanimated electron electron-builder @tauri-apps/api i18next react-i18next next-intl next-themes rxjs reflect-metadata tslib core-js regenerator-runtime
+  bull bullmq node-cron cron agenda p-limit p-queue async bluebird lru-cache node-cache keyv cookie js-cookie qs query-string form-data http-proxy-middleware compression-webpack-plugin html-webpack-plugin
+  web-vitals workbox-webpack-plugin serve http-server live-server browser-sync pm2 forever cheerio-httpcli tough-cookie user-agents puppeteer-extra yaml js-yaml toml ini xml2js fast-xml-parser
+  openapi-types swagger-ui-express @apidevtools/swagger-parser google-auth-library googleapis @octokit/rest octokit discord.js telegraf grammy @slack/web-api @slack/bolt twitter-api-v2 youtube-dl-exec ytdl-core`.split(/\s+/).filter(Boolean)
+);
+var POPULAR_PYPI = new Set(
+  `requests urllib3 httpx aiohttp flask django fastapi starlette uvicorn gunicorn pydantic sqlalchemy alembic psycopg2 psycopg2-binary psycopg asyncpg pymongo redis celery
+  numpy pandas scipy matplotlib seaborn plotly scikit-learn tensorflow keras torch torchvision transformers datasets accelerate tokenizers sentence-transformers huggingface-hub diffusers
+  openai anthropic google-generativeai google-genai langchain langchain-openai langchain-community langchain-core llama-index tiktoken groq cohere replicate pinecone-client chromadb faiss-cpu
+  beautifulsoup4 lxml selenium playwright scrapy pillow opencv-python python-dotenv pyyaml toml click typer rich tqdm loguru pytest pytest-asyncio pytest-cov black ruff mypy flake8 isort pylint
+  boto3 botocore google-cloud-storage firebase-admin supabase stripe twilio sendgrid jinja2 werkzeug itsdangerous markupsafe passlib bcrypt pyjwt python-jose cryptography paramiko
+  streamlit gradio jupyter notebook ipython python-multipart websockets six setuptools wheel pip certifi charset-normalizer idna attrs packaging python-dateutil pytz arrow pendulum
+  pyarrow polars duckdb sqlmodel marshmallow django-rest-framework djangorestframework django-cors-headers whitenoise channels dj-database-url psutil schedule apscheduler`.split(/\s+/).filter(Boolean)
+);
+var NODE_BUILTINS = new Set(
+  "assert async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns domain events fs http http2 https inspector module net os path perf_hooks process punycode querystring readline repl stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib test sqlite".split(" ")
+);
+
 // src/node/git.ts
 import { execFileSync } from "child_process";
 
@@ -1578,7 +1613,7 @@ function formatCheatMarkdown(r) {
 }
 
 // src/node/action.ts
-var VERSION = true ? "1.2.0" : "0.0.0-dev";
+var VERSION = true ? "1.3.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name, fallback = "") => (process.env[`INPUT_${name.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name, fallback) => {

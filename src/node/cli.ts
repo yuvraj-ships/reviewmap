@@ -6,11 +6,11 @@ import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
 import { changes, fetchPullRequest, type Changes } from './git.js';
 import { serve } from './mcp.js';
-import { allFixesPrompt, runShip, type ShipSeverity } from '../core/ship/index.js';
+import { allFixesPrompt, checkRegistries, runShip, type ShipSeverity } from '../core/ship/index.js';
 import { collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
-import { formatCheatMarkdown, formatCheatText, installHooks, runHook, settingsPath } from './seatbelt.js';
+import { checkInstall, formatCheatMarkdown, formatCheatText, installHooks, runHook, settingsPath } from './seatbelt.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -47,6 +47,7 @@ Launch check options (reviewmap ship)
       --fail-on <level>  exit with code 1 if anything is at this level or above:
                          low, medium, high or critical
   -a, --all              show every problem, not just the first 15
+      --offline          don't look package names up on npm and PyPI
 
 Did the AI cheat? (reviewmap cheat)
   Takes the same inputs as reviewmap: --base, --staged, a .diff file, - for stdin, --pr <url>
@@ -144,11 +145,12 @@ class UsageError extends Error {}
 
 const SHIP_LEVELS: ShipSeverity[] = ['low', 'medium', 'high', 'critical'];
 
-function ship(argv: string[]): number {
+async function ship(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
     options: {
+      offline: { type: 'boolean' },
       format: { type: 'string', short: 'f', default: 'text' },
       'fail-on': { type: 'string' },
       all: { type: 'boolean', short: 'a' },
@@ -167,7 +169,13 @@ function ship(argv: string[]): number {
   if (failOn && !SHIP_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use ${SHIP_LEVELS.join(', ')}.`);
   if (positionals.length > 1) throw new UsageError('Give one folder at most.');
 
-  const r = runShip(collectProject(positionals[0] ?? '.'));
+  const project = collectProject(positionals[0] ?? '.');
+  let r = runShip(project);
+  if (!values.offline) {
+    if (process.stderr.isTTY) process.stderr.write('Checking package names with npm and PyPI… (--offline to skip)\r');
+    r = await checkRegistries(r, project);
+    if (process.stderr.isTTY) process.stderr.write(' '.repeat(70) + '\r');
+  }
   const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
   if (format === 'json') process.stdout.write(shipJson(r));
   else if (format === 'markdown') process.stdout.write(formatShipMarkdown(r));
@@ -221,7 +229,7 @@ async function cheat(argv: string[]): Promise<number> {
   return 0;
 }
 
-function seatbelt(argv: string[]): number {
+async function seatbelt(argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
     options: {
@@ -233,7 +241,7 @@ function seatbelt(argv: string[]): number {
     },
   });
   if (values.try !== undefined) {
-    const stop = checkCommand(values.try);
+    const stop = checkCommand(values.try) ?? (await checkInstall(values.try));
     process.stdout.write(stop ? `Blocked (${stop.rule}).
 ${stop.reason}
 ` : 'Allowed.\n');
@@ -261,7 +269,7 @@ Restart Claude Code (or run /hooks) to load them. Turn off with: npx reviewmap s
     process.stdout.write(HELP);
     return 0;
   }
-  const res = runHook(readStdin());
+  const res = await runHook(readStdin());
   if (res.stderr) process.stderr.write(res.stderr + '\n');
   if (res.stdout) process.stdout.write(res.stdout);
   return res.code;

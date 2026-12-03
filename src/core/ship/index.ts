@@ -2,6 +2,8 @@
 import { CHECKS, type Ctx, type Scanned } from './checks.js';
 import { detectStack, isDocs, isTest, sideOf } from './project.js';
 import type { Project, ShipFinding, ShipNote, ShipReport, ShipSeverity } from './types.js';
+import { declaredDeps, lookupPackage, POPULAR_NPM, POPULAR_PYPI, type Dep, type Ecosystem, type RegistryInfo } from '../packages.js';
+import { registryFindings } from './extra.js';
 
 export * from './types.js';
 export { wanted, MAX_FILES, MAX_READ_BYTES } from './project.js';
@@ -88,19 +90,81 @@ export function runShip(project: Project): ShipReport {
     ctx.manual.push({ title: 'Only committed files were checked', text: 'Files that aren’t in the GitHub repo (your local .env, settings in your hosting dashboard) weren’t checked. Run npx reviewmap ship in the project folder for the full picture.' });
   }
 
-  const score = Math.max(0, 100 - findings.reduce((s, f) => s + COST[f.severity], 0));
-  return {
+  return rescore({
     project: project.name,
     source: project.source,
     findings,
     checks,
     fine: dedupeNotes(ctx.fine),
     manual: dedupeNotes(ctx.manual),
-    score,
-    verdict: verdictOf(findings),
+    score: 0,
+    verdict: '',
     stack: stack.names,
     scanned: files.length,
+  });
+}
+
+function rescore(r: ShipReport): ShipReport {
+  r.findings.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || (a.path ?? '').localeCompare(b.path ?? '') || (a.line ?? 0) - (b.line ?? 0));
+  for (const c of r.checks) {
+    if (c.status === 'skip') continue;
+    c.count = r.findings.filter((f) => f.check === c.id).length;
+    c.status = c.count ? 'fail' : 'pass';
+  }
+  r.score = Math.max(0, 100 - r.findings.reduce((s, f) => s + COST[f.severity], 0));
+  r.verdict = verdictOf(r.findings);
+  return r;
+}
+
+export type Lookup = (name: string, eco: Ecosystem) => Promise<RegistryInfo>;
+
+/**
+ * Ask npm and PyPI about every dependency (and every import that isn't declared), and add a
+ * finding for packages that don't exist, are brand new or barely used. Only package names are sent.
+ */
+export async function checkRegistries(r: ShipReport, project: Project, o: { lookup?: Lookup; max?: number; progress?: (done: number, total: number) => void; now?: number } = {}): Promise<ShipReport> {
+  const lookup = o.lookup ?? ((n, e) => lookupPackage(n, e));
+  const deps: Dep[] = declaredDeps(project.files);
+  const known = new Set(deps.map((d) => `${d.eco}:${d.name}`));
+  // Undeclared imports, as found by the offline check.
+  for (const f of r.findings) {
+    const m = f.check === 'packages' && /^Imports `([^`]+)`/.exec(f.title);
+    if (m && !known.has(`npm:${m[1]}`)) {
+      deps.push({ name: m[1]!, eco: 'npm', path: f.path ?? '', line: f.line });
+      known.add(`npm:${m[1]}`);
+    }
+  }
+  const todo = [...new Map(deps.filter((d) => !(d.eco === 'npm' ? POPULAR_NPM : POPULAR_PYPI).has(d.name)).map((d) => [`${d.eco}:${d.name}`, d])).values()].slice(0, o.max ?? 150);
+  const infos = new Map<string, RegistryInfo>();
+  let done = 0;
+  const queue = [...todo];
+  const worker = async () => {
+    for (let d = queue.shift(); d; d = queue.shift()) {
+      infos.set(`${d.eco}:${d.name}`, await lookup(d.name, d.eco));
+      o.progress?.(++done, todo.length);
+    }
   };
+  await Promise.all(Array.from({ length: 8 }, worker));
+
+  const extra = registryFindings(deps, infos, o.now);
+  // A real, popular package isn't a misspelling after all.
+  const popular = (name: string) => [...infos].some(([k, v]) => k.endsWith(`:${name}`) && (v.weekly ?? 0) > 5000);
+  const nameOf = (f: ShipFinding) => /`([^`]+)`/.exec(f.title)?.[1];
+  const missing = new Set(extra.filter((f) => f.severity === 'critical').map((f) => f.excerpt));
+  r.findings = r.findings.filter((f) => {
+    if (f.check !== 'packages') return true;
+    const name = nameOf(f);
+    if (!name) return true;
+    if (missing.has(name)) return false; // "doesn't exist" says more
+    if (/misspelling|lookalike/.test(f.title)) return !popular(name);
+    return !extra.some((x) => x.excerpt === name);
+  });
+  // A misspelling warning already explains a rarely-used lookalike.
+  const lookalikes = new Set(r.findings.filter((f) => f.check === 'packages' && /misspelling|lookalike/.test(f.title)).map(nameOf));
+  r.findings.push(...extra.filter((f) => f.severity === 'critical' || !lookalikes.has(f.excerpt)));
+  const checked = todo.length;
+  if (checked) r.fine.push({ title: 'Packages checked with the registry', text: `${checked} package name${checked === 1 ? ' was' : 's were'} looked up on npm and PyPI (popular ones are skipped). Only the names were sent.` });
+  return rescore(r);
 }
 
 /** One prompt that hands every fix to an AI coding tool, most important first. */

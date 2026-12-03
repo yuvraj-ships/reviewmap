@@ -5,6 +5,7 @@
  */
 import type { Project, ShipFinding, ShipNote, ShipSeverity } from './types.js';
 import { type Side, type Stack, ignoresEnv, isDocs, isEnvFile, isEnvTemplate, isTest } from './project.js';
+import { bills, packages } from './extra.js';
 import { GENERIC_SECRET, JWT, type KeyKind, findKeys, jwtRole, looksRandom, maskLine } from './secrets.js';
 
 export interface Scanned {
@@ -760,6 +761,6 @@ const dataFiles: Check = {
   },
 };
 
-export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, apiAuth, webhooks, aiCost, injection, authBasics, config, dataFiles];
+export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, apiAuth, webhooks, aiCost, bills, packages, injection, authBasics, config, dataFiles];
 
 export { isDocs, isTest };

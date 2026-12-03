@@ -11,7 +11,7 @@ function contentSecurityPolicy(): Plugin {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self' data:",
-    "connect-src 'self' https://api.github.com https://raw.githubusercontent.com",
+    "connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://registry.npmjs.org https://api.npmjs.org https://pypi.org",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

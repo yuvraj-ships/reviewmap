@@ -32,6 +32,8 @@ the mistakes behind most "my app got hacked" and "my API bill is $4,000" stories
 - **Unprotected API routes** that change data, send email or call paid AI with no login check
 - **Fake payments.** Stripe webhooks that don't check the signature
 - **Surprise AI bills.** AI calls from the browser, AI routes with no rate limit
+- **Surprise cloud bills.** A `useEffect` that makes a request on every render, fast polling, Firebase triggers that set themselves off forever, every-minute cron jobs, an image optimiser open to the whole internet
+- **Made-up packages.** AI tools sometimes invent package names, and attackers register those names with malware inside ("slopsquatting"). It flags packages that don't exist on npm or PyPI, are brand new with almost no users, or are one letter off a popular one (`axois`, `requets`), plus imports of packages that aren't installed
 - **Injection, logins and settings.** SQL built from user input, raw HTML, hard-coded passwords, browser-only admin checks, debug mode, open CORS
 - **Data in the wrong place.** Database files, dumps and private keys in the repo or in a public folder
 
@@ -84,6 +86,8 @@ This adds two hooks to `.claude/settings.json` in your project (`--user` for eve
   `rm -rf` on the project, home folder or `.git`, force pushes, `git reset --hard`, `git clean`, `--no-verify`,
   `DROP TABLE` and database resets, `terraform destroy`, `npm publish` and production deploys, `curl | bash`, `sudo`,
   reading `.env` or SSH keys into the chat, writing a real API key into code, and writing `.env` when it isn't in `.gitignore`.
+  It also stops `npm install` / `pip install` of packages that don't exist, were published in the last few weeks
+  with almost no users, or are a misspelling of a popular package.
   The agent is told why and asked to hand the step to you.
 - **When the agent says it's done**, it runs the cheat check on the uncommitted changes. If the agent skipped a test,
   weakened an assertion or loosened CI, it is sent back to fix it (once, so it never loops).
@@ -213,8 +217,8 @@ everywhere: the web app, the Action, the CLI and the MCP server share one engine
 
 ## Privacy
 
-The web app runs in your browser. Its Content-Security-Policy only allows connections to itself and GitHub
-(for PR and repo links), so your code can't be sent anywhere else. The CLI and MCP server only call GitHub when you pass `--pr`.
+The web app runs in your browser. Its Content-Security-Policy only allows connections to itself, GitHub, npm and PyPI
+(for PR and repo links, and package-name lookups), so your code can't be sent anywhere else. The launch check (web and CLI) and the seatbelt look package names up on npm and PyPI to catch made-up packages; only the names are sent, and `--offline` turns it off. Otherwise the CLI and MCP server only call GitHub when you pass `--pr`.
 The Action talks only to the GitHub API of your own repository.
 
 ## Develop

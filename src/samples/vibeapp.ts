@@ -27,7 +27,7 @@ export function vibeApp(): Project {
   const files: ProjectFile[] = [
     {
       path: 'package.json',
-      text: JSON.stringify({ name: 'recipe-genie', private: true, scripts: { dev: 'next dev' }, dependencies: { next: '16.0.0', react: '19.2.0', '@supabase/supabase-js': '^2.80.0', openai: '^6.2.0', stripe: '^19.1.0' } }, null, 2),
+      text: JSON.stringify({ name: 'recipe-genie', private: true, scripts: { dev: 'next dev' }, dependencies: { next: '16.0.0', react: '19.2.0', '@supabase/supabase-js': '^2.80.0', openai: '^6.2.0', stripe: '^19.1.0', axois: '^1.7.2' } }, null, 2),
     },
     { path: '.gitignore', text: 'node_modules\n.next\n' },
     {
@@ -41,6 +41,10 @@ export function vibeApp(): Project {
     {
       path: 'components/ChefChat.tsx',
       text: `'use client';\nimport OpenAI from 'openai';\nimport { useState } from 'react';\n\nconst openai = new OpenAI({\n  apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY,\n  dangerouslyAllowBrowser: true,\n});\n\nexport function ChefChat() {\n  const [answer, setAnswer] = useState('');\n  async function ask(q: string) {\n    const res = await openai.chat.completions.create({ model: 'gpt-5-mini', messages: [{ role: 'user', content: q }] });\n    setAnswer(res.choices[0]?.message.content ?? '');\n  }\n  return <div onClick={() => ask('What can I cook with eggs?')}>{answer}</div>;\n}\n`,
+    },
+    {
+      path: 'components/SavedRecipes.tsx',
+      text: `'use client';\nimport { useEffect, useState } from 'react';\nimport { useSession } from 'next-supabase-secure-auth';\nimport { supabase } from '../lib/supabase';\n\nexport function SavedRecipes() {\n  const { user } = useSession();\n  const [recipes, setRecipes] = useState<{ id: string; title: string }[]>([]);\n  useEffect(() => {\n    supabase.from('recipes').select('id, title').eq('user_id', user.id).then(({ data }) => setRecipes(data ?? []));\n  });\n  return <ul>{recipes.map((r) => <li key={r.id}>{r.title}</li>)}</ul>;\n}\n`,
     },
     {
       path: 'components/RecipeCard.tsx',

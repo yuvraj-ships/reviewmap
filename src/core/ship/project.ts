@@ -8,7 +8,7 @@ import type { Project, ProjectFile } from './types.js';
 const SKIP_DIR = /(^|\/)(node_modules|bower_components|\.git|\.hg|dist|build|out|\.next|\.nuxt|\.output|\.svelte-kit|\.vercel|\.netlify|\.turbo|\.cache|\.parcel-cache|coverage|vendor|venv|\.venv|virtualenv|__pycache__|\.pytest_cache|\.mypy_cache|\.expo|Pods|\.gradle|target|\.idea|\.vscode|\.terraform|\.wrangler|\.angular|storybook-static)(\/|$)/;
 const LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|Pipfile\.lock|uv\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|flake\.lock|deno\.lock)$/;
 const READ_EXT = /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|swift|dart|sql|rules|json|jsonc|ya?ml|toml|html?|md|mdx|ini|cfg|conf|properties|sh|bash|zsh|ps1|tf|tfvars|xml|plist|gradle|pem|key)$/i;
-const READ_NAME = /(^|\/)(\.env(\.[\w.-]+)?|\.gitignore|\.npmrc|\.yarnrc(\.yml)?|\.pypirc|Dockerfile[\w.-]*|docker-compose[\w.-]*|Procfile|firestore\.rules|storage\.rules|database\.rules\.json|\.netrc|credentials|config|id_rsa|id_ed25519|id_ecdsa)$/i;
+const READ_NAME = /(^|\/)(requirements[\w.-]*\.txt|\.env(\.[\w.-]+)?|\.gitignore|\.npmrc|\.yarnrc(\.yml)?|\.pypirc|Dockerfile[\w.-]*|docker-compose[\w.-]*|Procfile|firestore\.rules|storage\.rules|database\.rules\.json|\.netrc|credentials|config|id_rsa|id_ed25519|id_ecdsa)$/i;
 const NAME_ONLY = /\.(sqlite3?|db|db3|p12|pfx|jks|keystore|bak|dump|backup)$/i;
 const MINIFIED = /\.min\.(js|css)$|\.map$|\.bundle\.js$|(^|\/)(chunk|vendor)[-.][\w-]+\.js$/i;
 

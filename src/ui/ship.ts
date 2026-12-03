@@ -20,6 +20,8 @@ const ABOUT: [string, string][] = [
   ['Unprotected API routes', 'Routes that change data, send email or call paid AI with no login check.'],
   ['Fake payments', 'Stripe webhooks that don’t check the signature, so anyone can mark an order as paid.'],
   ['Surprise AI bills', 'AI calls from the browser, and AI routes with no rate limit.'],
+  ['Surprise cloud bills', 'Requests on every render, fast polling, database triggers that set themselves off, every-minute cron jobs.'],
+  ['Made-up packages', 'Packages that don’t exist, are brand new, or are one letter off a popular one. AI tools invent these; attackers register them.'],
   ['Injection', 'SQL built from user input, and raw HTML that could run someone else’s script.'],
   ['Logins', 'Hard-coded passwords, admin checks that only happen in the browser, unverified tokens, weak password hashing.'],
   ['Risky settings', 'Debug mode on, HTTPS checks off, CORS open to every site.'],
@@ -75,7 +77,7 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
       ),
       h('div', { className: 'url-row' }, h('span', { className: 'muted small' }, 'Public GitHub repo'), url, go),
       h('div', { className: 'ship-alt' }, h('span', { className: 'muted small' }, 'In a terminal:'), cmdBtn, h('span', { className: 'muted small' }, 'or ', example, '.')),
-      h('p', { className: 'fine' }, 'Everything runs in this tab. Your files never leave your computer; a GitHub link downloads the public repo straight from GitHub to this page. No AI, no account.'),
+      h('p', { className: 'fine' }, 'Everything runs in this tab. Your files never leave your computer; a GitHub link downloads the public repo straight from GitHub to this page. Package names (and nothing else) are looked up on npm and PyPI. No AI, no account.'),
     ),
     h(
       'section',

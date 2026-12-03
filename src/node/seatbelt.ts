@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { CHEAT_LABEL, CHEAT_SEVERITY_ORDER, cheatPrompt, detectCheats, type CheatReport, type CheatSeverity } from '../core/cheat.js';
-import { checkCommand, checkWrite } from '../core/seatbelt.js';
+import { checkCommand, checkWrite, type Stop } from '../core/seatbelt.js';
+import { installTargets, lookalike, lookupPackage, registryConcern, type Ecosystem, type RegistryInfo } from '../core/packages.js';
 import { SITE } from '../core/summary.js';
 import { changes } from './git.js';
 import { paint, wrap } from './ship.js';
@@ -40,7 +41,27 @@ function gitIgnores(file: string, cwd: string): boolean | undefined {
   }
 }
 
-export function runHook(raw: string, fallbackCwd = process.cwd()): HookResult {
+/**
+ * Before `npm install x` / `pip install x`: is x a lookalike of a popular package, missing from
+ * the registry, or brand new? Only the package names are sent to npm or PyPI.
+ */
+export async function checkInstall(command: string, lookup: (n: string, e: Ecosystem) => Promise<RegistryInfo> = (n, e) => lookupPackage(n, e, fetch, 4000)): Promise<Stop | undefined> {
+  const targets = installTargets(command).slice(0, 10);
+  for (const t of targets) {
+    const like = lookalike(t.name, t.eco);
+    const info = await lookup(t.name, t.eco);
+    if (like && !((info.weekly ?? 0) > 5000))
+      return { rule: 'lookalike-package', reason: `Blocked by reviewmap seatbelt (lookalike-package). "${t.name}" looks like a misspelling of the popular package "${like}". Misspelled names are a common way to get malware installed. If you meant "${like}", install that instead. If "${t.name}" is really intended, ask the user to install it themselves.` };
+    const concern = registryConcern(info);
+    if (concern?.level === 'missing')
+      return { rule: 'made-up-package', reason: `Blocked by reviewmap seatbelt (made-up-package). There is no package called "${t.name}" on ${t.eco === 'npm' ? 'npm' : 'PyPI'}. It was probably invented. Don't guess another name: use a well-known package you are sure exists, or write the code yourself, and tell the user what you chose.` };
+    if (concern?.level === 'new')
+      return { rule: 'new-package', reason: `Blocked by reviewmap seatbelt (new-package). "${t.name}" ${concern.text}. Brand-new packages with few users are how made-up package names get turned into malware. Use a well-established package instead, or ask the user to check this one and install it themselves.` };
+  }
+  return undefined;
+}
+
+export async function runHook(raw: string, fallbackCwd = process.cwd()): Promise<HookResult> {
   let input: HookInput;
   try {
     input = JSON.parse(raw) as HookInput;
@@ -54,7 +75,7 @@ export function runHook(raw: string, fallbackCwd = process.cwd()): HookResult {
 
   if (event === 'PreToolUse' || (!event && tool)) {
     if (/^(Bash|PowerShell|shell|run_shell_command)$/i.test(tool)) {
-      const stop = checkCommand(str(ti.command));
+      const stop = checkCommand(str(ti.command)) ?? (await checkInstall(str(ti.command)));
       return stop ? { code: 2, stderr: stop.reason } : { code: 0 };
     }
     if (/^(Write|Edit|MultiEdit|NotebookEdit|write_file|replace)$/i.test(tool)) {

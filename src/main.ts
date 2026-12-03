@@ -9,7 +9,7 @@ import { RULES, SEVERITY_LABEL } from './core/rules.js';
 import { SAMPLES } from './samples/index.js';
 import { squarify } from './ui/treemap.js';
 import { $, h } from './ui/dom.js';
-import { runShip, type Project, type ShipReport } from './core/ship/index.js';
+import { checkRegistries, runShip, type Project, type ShipReport } from './core/ship/index.js';
 import { vibeApp } from './samples/vibeapp.js';
 import { renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
 import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
@@ -534,7 +534,9 @@ async function checkProject(loading: Promise<Project>, shareUrl?: string) {
     const project = await loading;
     shipBusy(`Checking ${project.files.length} files…`);
     await new Promise((r) => setTimeout(r, 30));
-    shipReport = runShip(project);
+    shipReport = await checkRegistries(runShip(project), project, {
+      progress: (done, total) => done % 5 === 0 && shipBusy(`Asking npm and PyPI about ${total} package names… ${done}/${total}`),
+    });
     shipShareUrl = shareUrl;
     if (location.hash !== '#/ship/report') history.pushState(null, '', '#/ship/report');
     renderShip();
