@@ -1,0 +1,30 @@
+name: Suggest a rule, or report a wrong flag
+description: Something Review Map should catch, or something it flagged by mistake.
+labels: [rules]
+body:
+  - type: markdown
+    attributes:
+      value: Please don't paste private code. A few made-up lines that show the pattern are perfect.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type
+      options: [New rule, False positive, Missed something]
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language or framework
+      placeholder: e.g. Python / Django, Go, TypeScript / Next.js
+  - type: textarea
+    id: example
+    attributes:
+      label: Example diff lines
+      render: diff
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters (or why it's fine)

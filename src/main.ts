@@ -1,0 +1,504 @@
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/600.css';
+import './style.css';
+
+import type { Category, FileReport, Finding, Level, Report } from './core/types.js';
+import { analyze, checklistMarkdown, LEVEL_RANK } from './core/analyze.js';
+import { RULES, SEVERITY_LABEL } from './core/rules.js';
+import { SAMPLES } from './samples/index.js';
+import { squarify } from './ui/treemap.js';
+import { $, h } from './ui/dom.js';
+
+// ---------------------------------------------------------------------------- state
+
+let report: Report | undefined;
+let sourceLabel = '';
+let selected: string | undefined;
+let view: 'files' | 'checklist' = 'files';
+const reviewed = new Set<string>();
+const checked = new Set<number>();
+const app = $('#app');
+
+const LEVEL_LABEL: Record<Level, string> = { critical: 'Critical', high: 'Careful', medium: 'Look', low: 'Glance', skip: 'Skip' };
+const CATEGORY_LABEL: Record<Category, string> = {
+  security: 'Security',
+  data: 'Data',
+  money: 'Money',
+  tests: 'Tests',
+  errors: 'Error handling',
+  dependencies: 'Dependencies',
+  config: 'Config & CI',
+  hygiene: 'Code hygiene',
+  api: 'API changes',
+  size: 'Size',
+};
+
+// ---------------------------------------------------------------------------- helpers
+
+function toast(text: string, warn = false) {
+  const t = h('div', { className: `toast${warn ? ' warn' : ''}`, role: 'status' }, text);
+  document.body.append(t);
+  setTimeout(() => t.classList.add('out'), 2600);
+  setTimeout(() => t.remove(), 3000);
+}
+
+const levelChip = (l: Level) => h('span', { className: `lvl lvl-${l}` }, LEVEL_LABEL[l]);
+const sevChip = (s: Finding['severity']) => h('span', { className: `sev sev-${s}` }, SEVERITY_LABEL[s]);
+const dir = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '');
+const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+const pathEl = (p: string) => h('span', { className: 'path' }, h('span', { className: 'path-dir' }, dir(p)), h('span', { className: 'path-base' }, base(p)));
+
+async function copy(text: string, what: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`${what} copied`);
+  } catch {
+    toast('Copy failed. Your browser blocked the clipboard.', true);
+  }
+}
+
+// ---------------------------------------------------------------------------- loading
+
+function load(text: string, label: string) {
+  const r = analyze(text);
+  if (!r.files.length) {
+    toast('That doesn’t look like a diff. Paste the output of git diff, or a .patch file.', true);
+    return false;
+  }
+  report = r;
+  sourceLabel = label;
+  reviewed.clear();
+  checked.clear();
+  view = 'files';
+  selected = r.files.find((f) => f.level !== 'skip')?.file.path ?? r.files[0]!.file.path;
+  if (location.hash !== '#/report') location.hash = '#/report';
+  else renderReport();
+  return true;
+}
+
+const PR_URL = /^https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
+
+async function loadPR(url: string, button: HTMLButtonElement) {
+  const m = PR_URL.exec(url.trim());
+  if (!m) {
+    toast('Use a link like https://github.com/owner/repo/pull/123', true);
+    return;
+  }
+  const [, owner, repo, num] = m;
+  button.disabled = true;
+  button.textContent = 'Loading…';
+  try {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls/${num}`, { headers: { Accept: 'application/vnd.github.v3.diff' } });
+    if (res.status === 404) throw new Error('Not found. Only public repositories work with links; for private ones, paste the diff.');
+    if (res.status === 403 || res.status === 429) throw new Error('GitHub’s rate limit was hit (60 requests an hour without signing in). Paste the diff instead, or try later.');
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
+    load(await res.text(), `${owner}/${repo}#${num}`);
+  } catch (err) {
+    toast(err instanceof Error ? err.message : 'Couldn’t load that pull request.', true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Load';
+  }
+}
+
+async function loadFile(file: File) {
+  if (file.size > 20 * 1024 * 1024) {
+    toast('That file is over 20 MB. Is it really a diff?', true);
+    return;
+  }
+  load(await file.text(), file.name);
+}
+
+// ---------------------------------------------------------------------------- treemap
+
+function renderMap(host: HTMLElement, r: Report, interactive: boolean) {
+  const draw = () => {
+    const w = host.clientWidth;
+    const hh = host.clientHeight;
+    if (!w || !hh) return;
+    const items = r.files.map((f) => ({
+      value: Math.max(3, f.file.additions + f.file.deletions) * (f.level === 'skip' ? 0.25 : 1) + (f.level === 'skip' ? 0 : LEVEL_RANK[f.level] * 6),
+      data: f,
+    }));
+    const rects = squarify(items, w, hh);
+    host.replaceChildren(
+      ...rects.map((rc) => {
+        const f = rc.data;
+        const big = rc.w > 84 && rc.h > 34;
+        const tile = h(
+          interactive ? 'button' : 'div',
+          {
+            className: `tile lvl-bg-${f.level}${f.file.path === selected && interactive ? ' on' : ''}${reviewed.has(f.file.path) ? ' done' : ''}`,
+            style: `left:${rc.x}px;top:${rc.y}px;width:${Math.max(0, rc.w - 3)}px;height:${Math.max(0, rc.h - 3)}px`,
+            title: `${f.file.path}: ${LEVEL_LABEL[f.level]}, ${f.findings.length} flag${f.findings.length === 1 ? '' : 's'}, +${f.file.additions} −${f.file.deletions}`,
+            ...(interactive ? { type: 'button' as const } : {}),
+          },
+          big ? h('span', { className: 'tile-name' }, base(f.file.path)) : null,
+          big && rc.h > 52 && f.findings.length ? h('span', { className: 'tile-meta' }, `${f.findings.length} flag${f.findings.length === 1 ? '' : 's'}`) : null,
+        );
+        if (interactive) tile.addEventListener('click', () => select(f.file.path));
+        return tile;
+      }),
+    );
+  };
+  draw();
+  const ro = new ResizeObserver(() => (host.isConnected ? draw() : ro.disconnect()));
+  ro.observe(host);
+}
+
+// ---------------------------------------------------------------------------- home
+
+function renderHome() {
+  document.title = 'Review Map: know where to look in a pull request';
+  const area = h('textarea', {
+    className: 'paste',
+    spellcheck: false,
+    placeholder: 'Paste a diff here.\n\ngit diff main > changes.diff, a .patch file, or GitHub’s “Files changed” as .diff all work.',
+    'aria-label': 'Diff to analyse',
+  });
+  const go = h('button', { className: 'btn primary', type: 'button' }, 'Map it');
+  go.addEventListener('click', () => load(area.value, 'Pasted diff'));
+  area.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') load(area.value, 'Pasted diff');
+  });
+  area.addEventListener('paste', () => setTimeout(() => area.value.length > 40 && load(area.value, 'Pasted diff'), 0));
+
+  const url = h('input', { className: 'url', type: 'url', placeholder: 'https://github.com/owner/repo/pull/123', 'aria-label': 'Public GitHub pull request link' });
+  const loadBtn = h('button', { className: 'btn', type: 'button' }, 'Load');
+  loadBtn.addEventListener('click', () => void loadPR(url.value, loadBtn));
+  url.addEventListener('keydown', (e) => e.key === 'Enter' && void loadPR(url.value, loadBtn));
+
+  const fileInput = h('input', { type: 'file', accept: '.diff,.patch,.txt', hidden: true });
+  fileInput.addEventListener('change', () => fileInput.files?.[0] && void loadFile(fileInput.files[0]));
+  const fileBtn = h('button', { className: 'link', type: 'button' }, 'open a .diff file');
+  fileBtn.addEventListener('click', () => fileInput.click());
+
+  const samples = SAMPLES.map((s) => {
+    const b = h('button', { className: 'sample', type: 'button' }, h('span', { className: 'sample-title' }, s.title), h('span', { className: 'sample-blurb' }, s.blurb));
+    b.addEventListener('click', () => load(s.diff, `Sample: ${s.title}`));
+    return b;
+  });
+
+  const preview = analyze(SAMPLES[0]!.diff);
+  const previewMap = h('div', { className: 'map preview-map', 'aria-hidden': 'true' });
+
+  const counts = new Map<Category, number>();
+  for (const r of RULES) counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
+  counts.set('hygiene', (counts.get('hygiene') ?? 0) + 1); // copy-paste
+  counts.set('size', (counts.get('size') ?? 0) + 1); // big blocks
+
+  app.replaceChildren(
+    h(
+      'section',
+      { className: 'home wrap' },
+      h(
+        'div',
+        { className: 'home-copy' },
+        h('h1', {}, 'Know where to look', h('br'), 'before you read the diff.'),
+        h(
+          'p',
+          { className: 'lede' },
+          'Paste a pull request. Review Map ranks every change by risk and says why, so your attention goes to the parts that can actually hurt: a missing permission check, a migration that drops a column, a test someone switched off.',
+        ),
+        h('div', { className: 'input-card' }, area, h('div', { className: 'input-row' }, go, h('span', { className: 'muted small' }, 'or ', fileBtn, ' · Ctrl+Enter'), fileInput)),
+        h('div', { className: 'url-row' }, h('span', { className: 'muted small' }, 'Public GitHub PR'), url, loadBtn),
+        h('p', { className: 'fine' }, 'Runs in your browser. No AI and no account. Your code is not uploaded; PR links are downloaded straight from GitHub to this page.'),
+      ),
+      h(
+        'div',
+        { className: 'home-side' },
+        h('p', { className: 'label' }, 'Example: “Add refund endpoint”'),
+        previewMap,
+        h(
+          'p',
+          { className: 'preview-caption muted small' },
+          `${preview.totals.files} files. ${preview.files.filter((f) => f.level === 'critical').length} critical, ${preview.totals.skippedFiles} safe to skip. Bigger tile, more lines changed. Redder, more risk.`,
+        ),
+        h('p', { className: 'label' }, 'Try a sample'),
+        h('div', { className: 'samples' }, samples),
+      ),
+    ),
+    h(
+      'section',
+      { className: 'how wrap', id: 'how' },
+      h('h2', {}, `${RULES.length + 3} checks, all of them readable.`),
+      h(
+        'p',
+        { className: 'muted' },
+        'Every flag is a plain rule you can read in ',
+        h('a', { href: 'https://github.com/yuvraj-ships/reviewmap/blob/main/src/core/rules.ts', target: '_blank', rel: 'noopener' }, 'rules.ts'),
+        '. Same diff in, same result out. No model guessing.',
+      ),
+      h(
+        'div',
+        { className: 'cats' },
+        [...counts].map(([c, n]) => h('div', { className: 'cat' }, h('span', { className: 'cat-n' }, String(n)), h('span', {}, CATEGORY_LABEL[c]))),
+      ),
+      h(
+        'div',
+        { className: 'examples' },
+        RULES.filter((r) => r.severity >= 3)
+          .slice(0, 9)
+          .map((r) => h('div', { className: 'ex' }, sevChip(r.severity), h('p', { className: 'ex-title' }, r.title), h('p', { className: 'muted small' }, r.why))),
+      ),
+    ),
+  );
+  requestAnimationFrame(() => renderMap(previewMap, preview, false));
+}
+
+// ---------------------------------------------------------------------------- report
+
+function select(path: string) {
+  selected = path;
+  view = 'files';
+  renderReport();
+  $('.file-panel')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function toggleReviewed(path: string) {
+  if (reviewed.has(path)) reviewed.delete(path);
+  else reviewed.add(path);
+  renderReport();
+}
+
+function renderReport() {
+  const r = report;
+  if (!r) return renderHome();
+  document.title = `${LEVEL_LABEL[r.level]}: ${sourceLabel} · Review Map`;
+  const review = r.files.filter((f) => f.level !== 'skip');
+  const skipped = r.files.filter((f) => f.level === 'skip');
+  const careful = review.filter((f) => LEVEL_RANK[f.level] >= 3).length;
+  const done = review.filter((f) => reviewed.has(f.file.path)).length;
+
+  const copyBtn = h('button', { className: 'btn primary', type: 'button' }, 'Copy checklist');
+  copyBtn.addEventListener('click', () => void copy(checklistMarkdown(r), 'Checklist'));
+  const newBtn = h('button', { className: 'btn', type: 'button' }, 'New diff');
+  newBtn.addEventListener('click', () => {
+    report = undefined;
+    location.hash = '#/';
+  });
+
+  const verdict =
+    careful > 0
+      ? `${careful} file${careful === 1 ? '' : 's'} need${careful === 1 ? 's' : ''} a careful look.`
+      : review.length
+        ? 'Nothing alarming. A normal read-through is enough.'
+        : 'Only generated files and formatting. Nothing to review.';
+
+  const map = h('div', { className: 'map' });
+  const legend = h(
+    'div',
+    { className: 'legend' },
+    (['critical', 'high', 'medium', 'low', 'skip'] as Level[])
+      .map((l) => [l, r.files.filter((f) => f.level === l).length] as const)
+      .filter(([, n]) => n > 0)
+      .map(([l, n]) => h('span', { className: 'legend-item' }, h('i', { className: `lvl-bg-${l}` }), `${LEVEL_LABEL[l]} ${n}`)),
+  );
+
+  const row = (f: FileReport) => {
+    const box = h('input', { type: 'checkbox', checked: reviewed.has(f.file.path), 'aria-label': `Mark ${f.file.path} as reviewed` });
+    box.addEventListener('click', (e) => e.stopPropagation());
+    box.addEventListener('change', () => toggleReviewed(f.file.path));
+    const b = h(
+      'li',
+      { className: `q-row${f.file.path === selected ? ' on' : ''}${reviewed.has(f.file.path) ? ' done' : ''}` },
+      h('span', { className: `q-dot lvl-bg-${f.level}`, title: LEVEL_LABEL[f.level] }),
+      h('button', { className: 'q-main', type: 'button' }, pathEl(f.file.path), h('span', { className: 'q-meta' }, h('span', { className: 'add' }, `+${f.file.additions}`), h('span', { className: 'del' }, `−${f.file.deletions}`), f.findings.length ? h('span', {}, `${f.findings.length} flag${f.findings.length === 1 ? '' : 's'}`) : null, f.noise ? h('span', {}, f.noise) : null)),
+      f.level !== 'skip' ? box : null,
+    );
+    $('.q-main', b).addEventListener('click', () => select(f.file.path));
+    return b;
+  };
+
+  const tabs = h(
+    'div',
+    { className: 'tabs', role: 'tablist' },
+    (['files', 'checklist'] as const).map((v) => {
+      const t = h('button', { type: 'button', role: 'tab', className: view === v ? 'on' : '', 'aria-selected': String(view === v) }, v === 'files' ? 'Files' : `Checklist (${r.checklist.length})`);
+      t.addEventListener('click', () => {
+        view = v;
+        renderReport();
+      });
+      return t;
+    }),
+  );
+
+  app.replaceChildren(
+    h(
+      'section',
+      { className: 'report wrap' },
+      h(
+        'header',
+        { className: 'summary' },
+        h('div', { className: 'summary-main' }, levelChip(r.level), h('div', {}, h('h1', { className: 'verdict' }, verdict), h('p', { className: 'muted small mono' }, `${sourceLabel} · ${r.totals.files} files · +${r.totals.additions} −${r.totals.deletions} · about ${r.minutes} min to review${skipped.length ? ` · ${skipped.length} skipped (${r.totals.skippedLines} lines)` : ''}`))),
+        h('div', { className: 'summary-actions' }, copyBtn, newBtn),
+      ),
+      r.prFindings.length ? h('ul', { className: 'pr-flags' }, r.prFindings.map((f) => h('li', {}, sevChip(f.severity), h('b', {}, f.title), h('span', { className: 'muted' }, ` ${f.why}`)))) : null,
+      h(
+        'div',
+        { className: 'layout' },
+        h(
+          'aside',
+          { className: 'queue' },
+          h('div', { className: 'q-head' }, h('span', { className: 'label' }, 'Review order'), h('span', { className: 'mono small muted' }, `${done}/${review.length} done`)),
+          h('div', { className: 'progress' }, h('span', { style: `width:${review.length ? (done / review.length) * 100 : 100}%` })),
+          h('ol', { className: 'q-list' }, review.map(row)),
+          skipped.length
+            ? h('details', { className: 'skipped' }, h('summary', {}, `Safe to skip (${skipped.length})`), h('ol', { className: 'q-list' }, skipped.map(row)))
+            : null,
+          h('p', { className: 'keys muted small' }, h('kbd', {}, 'j'), h('kbd', {}, 'k'), ' move  ', h('kbd', {}, 'x'), ' reviewed  ', h('kbd', {}, 'c'), ' copy checklist'),
+        ),
+        h('div', { className: 'main' }, h('div', { className: 'map-head' }, h('span', { className: 'label' }, 'Risk map'), legend), map, tabs, view === 'files' ? filePanel(r) : checklistPanel(r)),
+      ),
+    ),
+  );
+  requestAnimationFrame(() => renderMap(map, r, true));
+}
+
+function filePanel(r: Report): HTMLElement {
+  const f = r.files.find((x) => x.file.path === selected) ?? r.files[0]!;
+  const marks = new Map<string, Finding[]>();
+  for (const fd of f.findings) {
+    if (fd.line === undefined) continue;
+    const key = `${fd.lineType === 'del' ? 'del' : 'add'}:${fd.line}`;
+    marks.set(key, [...(marks.get(key) ?? []), fd]);
+  }
+  const doneBtn = h('button', { className: 'btn small', type: 'button' }, reviewed.has(f.file.path) ? 'Reviewed ✓' : 'Mark reviewed');
+  doneBtn.addEventListener('click', () => toggleReviewed(f.file.path));
+
+  const findings = f.findings.length
+    ? h(
+        'ul',
+        { className: 'why' },
+        f.findings.map((fd) => {
+          const li = h(
+            'li',
+            {},
+            sevChip(fd.severity),
+            h('div', {}, h('p', { className: 'why-title' }, fd.title, fd.line ? h('span', { className: 'mono muted small' }, `  line ${fd.line}`) : null), h('p', { className: 'muted small' }, fd.why), h('p', { className: 'why-check small' }, '→ ', fd.check)),
+          );
+          if (fd.line !== undefined) {
+            li.classList.add('jump');
+            li.addEventListener('click', () => document.getElementById(`L-${fd.lineType === 'del' ? 'del' : 'add'}-${fd.line}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+          }
+          return li;
+        }),
+      )
+    : h('p', { className: 'muted why-none' }, f.noise ? `Skipped: ${f.noise === 'formatting' ? 'only whitespace and formatting changed' : f.noise === 'rename' ? 'the file was renamed, the content is the same' : `${f.noise} file`}.` : 'Nothing flagged. Read it normally.');
+
+  const hunks = f.file.binary
+    ? h('p', { className: 'muted' }, 'Binary file. Nothing to show.')
+    : h(
+        'div',
+        { className: 'diff' },
+        f.file.hunks.map((hk) =>
+          h(
+            'div',
+            { className: 'hunk' },
+            h('div', { className: 'hunk-head mono' }, hk.header),
+            h(
+              'table',
+              { className: 'lines' },
+              h(
+                'tbody',
+                {},
+                hk.lines.map((l) => {
+                  const key = l.type === 'del' ? `del:${l.oldNo}` : `add:${l.newNo}`;
+                  const flags = l.type === 'ctx' ? undefined : marks.get(key);
+                  const top = flags?.reduce((m, x) => Math.max(m, x.severity), 0);
+                  return h(
+                    'tr',
+                    { className: `ln ln-${l.type}${top ? ` flag sev-row-${top}` : ''}`, ...(flags ? { id: `L-${key.replace(':', '-')}` } : {}) },
+                    h('td', { className: 'no' }, l.oldNo ?? ''),
+                    h('td', { className: 'no' }, l.newNo ?? ''),
+                    h('td', { className: 'code' }, h('span', { className: 'sign' }, l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' '), l.text, flags ? h('span', { className: 'tags' }, [...new Set(flags.map((x) => x.title))].map((t) => h('span', { className: 'tag' }, t))) : null),
+                  );
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  return h(
+    'section',
+    { className: 'file-panel' },
+    h('header', { className: 'fp-head' }, h('div', {}, levelChip(f.level), ' ', pathEl(f.file.path)), h('div', { className: 'fp-actions' }, h('span', { className: 'muted small mono' }, `${f.language} · ${f.kind} · ${f.file.status}`), f.level !== 'skip' ? doneBtn : null)),
+    findings,
+    hunks,
+  );
+}
+
+function checklistPanel(r: Report): HTMLElement {
+  const copyBtn = h('button', { className: 'btn small', type: 'button' }, 'Copy as Markdown');
+  copyBtn.addEventListener('click', () => void copy(checklistMarkdown(r), 'Checklist'));
+  return h(
+    'section',
+    { className: 'file-panel checklist' },
+    h('header', { className: 'fp-head' }, h('p', { className: 'muted small' }, 'Things to verify before approving. Paste it into the PR so the author can tick them off too.'), copyBtn),
+    r.checklist.length
+      ? h(
+          'ul',
+          { className: 'checks' },
+          r.checklist.map((c, i) => {
+            const box = h('input', { type: 'checkbox', checked: checked.has(i), id: `chk-${i}` });
+            box.addEventListener('change', () => (box.checked ? checked.add(i) : checked.delete(i)));
+            return h(
+              'li',
+              {},
+              box,
+              h('label', { htmlFor: `chk-${i}` }, h('span', { className: 'chk-cat' }, CATEGORY_LABEL[c.category]), c.check, c.paths.length ? h('span', { className: 'chk-paths mono' }, c.paths.slice(0, 4).join('  ')) : null),
+            );
+          }),
+        )
+      : h('p', { className: 'muted' }, 'Nothing to check beyond a normal read.'),
+  );
+}
+
+// ---------------------------------------------------------------------------- routing & keys
+
+function route() {
+  const hash = location.hash;
+  const sample = /^#\/sample\/(\w+)/.exec(hash);
+  if (sample) {
+    const s = SAMPLES.find((x) => x.id === sample[1]);
+    if (s) {
+      load(s.diff, `Sample: ${s.title}`);
+      return;
+    }
+  }
+  if (hash === '#/report' && report) renderReport();
+  else renderHome();
+}
+addEventListener('hashchange', route);
+
+addEventListener('keydown', (e) => {
+  if (!report || location.hash !== '#/report') return;
+  const t = e.target as HTMLElement;
+  if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const order = report.files.filter((f) => f.level !== 'skip').map((f) => f.file.path);
+  const i = order.indexOf(selected ?? '');
+  if (e.key === 'j' || e.key === 'k') {
+    const next = order[Math.min(order.length - 1, Math.max(0, i + (e.key === 'j' ? 1 : -1)))];
+    if (next) select(next);
+  } else if (e.key === 'x' && selected) toggleReviewed(selected);
+  else if (e.key === 'c') void copy(checklistMarkdown(report), 'Checklist');
+});
+
+// Drop a .diff anywhere.
+addEventListener('dragover', (e) => {
+  e.preventDefault();
+  document.body.classList.add('dragging');
+});
+addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) document.body.classList.remove('dragging');
+});
+addEventListener('drop', (e) => {
+  e.preventDefault();
+  document.body.classList.remove('dragging');
+  const f = e.dataTransfer?.files?.[0];
+  if (f) void loadFile(f);
+});
+
+route();
