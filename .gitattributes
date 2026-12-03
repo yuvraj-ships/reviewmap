@@ -1,2 +1,3 @@
 * text=auto eol=lf
 *.pdf binary
+action/index.mjs linguist-generated=true -diff

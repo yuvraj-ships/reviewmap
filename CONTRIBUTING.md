@@ -38,3 +38,12 @@ npm test
 npm run typecheck
 npm run dev
 ```
+
+## Where things live
+
+- `src/core`: the engine (diff parser, rules, scoring). Shared by everything else, with no browser or Node APIs.
+- `src/main.ts`: the web app.
+- `src/node`: the CLI, MCP server and GitHub Action.
+- `extension`: the browser extension, plain JavaScript with no build step.
+
+If you change anything the Action uses, run `npm run build:node` and commit `action/index.mjs` too. CI checks that it's up to date.

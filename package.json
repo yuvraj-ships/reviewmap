@@ -1,8 +1,7 @@
 {
   "name": "reviewmap",
-  "private": true,
-  "version": "0.1.0",
-  "description": "Paste a pull request diff and see where to look first. Every change ranked by risk, with plain reasons. Runs in your browser, no AI, nothing uploaded.",
+  "version": "1.0.0",
+  "description": "See which changes in a pull request need a careful look. Ranks every change by risk with plain reasons. CLI, GitHub Action, MCP server and web app. Rule-based, no AI.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -11,18 +10,45 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:node": "tsup",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build:node"
   },
   "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "@types/node": "^22.20.7",
+    "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
-  }
+  },
+  "keywords": [
+    "code-review",
+    "pull-request",
+    "diff",
+    "git",
+    "github-action",
+    "mcp",
+    "mcp-server",
+    "static-analysis",
+    "security",
+    "cli"
+  ],
+  "homepage": "https://yuvraj-ships.github.io/reviewmap/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yuvraj-ships/reviewmap.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yuvraj-ships/reviewmap/issues"
+  },
+  "bin": {
+    "reviewmap": "lib/cli.js"
+  },
+  "files": [
+    "lib"
+  ]
 }

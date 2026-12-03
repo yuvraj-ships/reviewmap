@@ -2,36 +2,125 @@
 
 Know where to look before you read the diff.
 
-Paste a pull request and Review Map ranks every change by risk and tells you why: a removed permission check,
-a migration that drops a column, a test someone switched off, a secret in the code. It runs in your browser.
-No AI, no account, and your code isn't uploaded.
+Review Map ranks every change in a pull request by risk and tells you why: a removed permission check,
+a migration that drops a column, a test someone switched off, a secret in the code. No AI, no account,
+and your code isn't uploaded anywhere.
 
-**[Try it](https://yuvraj-ships.github.io/reviewmap/)** · [See a sample report](https://yuvraj-ships.github.io/reviewmap/#/sample/refund)
+**[Try it in the browser](https://yuvraj-ships.github.io/reviewmap/)** · [See a sample report](https://yuvraj-ships.github.io/reviewmap/#/sample/refund)
 
 [![CI](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml/badge.svg)](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/reviewmap?color=ffd60a)](https://www.npmjs.com/package/reviewmap)
 [![License: MIT](https://img.shields.io/badge/license-MIT-ffd60a.svg)](LICENSE)
 
 ## Why
 
 Code now gets written faster than people can review it. In 2026 surveys, 38% of developers say AI-written code is harder
 to review than a colleague's, and 38% of reviewers say they don't know which changes need a closer look.
-Review Map answers that one question: where should I spend my attention?
+Review Map answers one question: where should I spend my attention?
 
-## What you get
+## Five ways to use it
+
+| | Good for |
+| --- | --- |
+| [Web app](#web-app) | Pasting a diff or a public PR link and clicking around the map |
+| [GitHub Action](#github-action) | A comment on every pull request, so reviewers start in the right place |
+| [Command line](#command-line) | Checking your own branch before you push, or failing CI on critical changes |
+| [MCP server](#mcp-server) | Letting Claude Code, Cursor and other agents check their own work |
+| [Browser extension](#browser-extension) | A button on GitHub PR pages that opens the map |
+
+### Web app
+
+Paste the output of `git diff`, drop a `.patch` file, or paste a public GitHub PR link. You get:
 
 - **A risk map.** Every changed file is a tile. Bigger means more lines changed, redder means more risk.
-- **A review order.** Riskiest files first, with a checkbox for each one. `j` / `k` to move, `x` to mark reviewed.
+- **A review order.** Riskiest files first, with a checkbox for each. `j` / `k` to move, `x` to mark reviewed.
 - **Reasons, not scores.** Every flag says what it is, why it matters and what to check.
-- **The diff, annotated.** Risky lines are highlighted with a tag next to them.
-- **A checklist** you can copy as Markdown and paste into the PR.
+- **The diff, annotated**, with risky lines highlighted.
+- **A checklist** you can copy as Markdown into the PR.
 - **Noise skipped.** Lockfiles, generated files, renames and whitespace-only changes are folded away.
+
+Link straight to a public PR with `https://yuvraj-ships.github.io/reviewmap/#/pr/OWNER/REPO/NUMBER`.
+
+### GitHub Action
+
+```yaml
+# .github/workflows/reviewmap.yml
+name: Review Map
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: yuvraj-ships/reviewmap@v1
+```
+
+It posts one comment with the review order and checklist and updates the same comment on every push.
+It marks the riskiest lines in the Files changed tab and writes the report to the job summary.
+It reads the diff through the GitHub API, so it never runs code from the pull request.
+
+| Input | Default | |
+| --- | --- | --- |
+| `fail-on` | `none` | Fail the check at this level: `low`, `medium`, `high` or `critical` |
+| `comment` | `true` | Post the comment |
+| `annotations` | `true` | Mark risky lines in the diff |
+| `sarif` | | Also write a SARIF file to this path, for `github/codeql-action/upload-sarif` |
+| `token` | `github.token` | |
+
+Outputs: `level`, `minutes`, `files-to-review`, `flags`.
+
+Pull requests from forks get a read-only token, so there's no comment for those. The report is still in the job summary.
+
+### Command line
+
+```bash
+npx reviewmap                    # this branch vs the default branch, including uncommitted and new files
+npx reviewmap --staged           # only what's staged
+npx reviewmap --base v1.2.0      # compare with any branch, tag or commit
+git show | npx reviewmap -       # any diff on stdin
+npx reviewmap --pr https://github.com/owner/repo/pull/123
+```
+
+`--format markdown|json|sarif` changes the output. `--fail-on high` exits with code 1 when the change reaches that level,
+which makes a useful pre-push hook:
+
+```bash
+npx reviewmap --fail-on critical
+```
+
+Needs Node 22.13 or newer. No dependencies.
+
+### MCP server
+
+Coding agents can run Review Map on their own changes before handing them to you.
+
+```bash
+claude mcp add reviewmap -- npx -y reviewmap mcp
+```
+
+For Cursor, VS Code and other clients, add this to their MCP config:
+
+```json
+{ "mcpServers": { "reviewmap": { "command": "npx", "args": ["-y", "reviewmap", "mcp"] } } }
+```
+
+Tools: `review_changes` (the current repo, like the CLI), `review_diff` (any diff text) and `list_rules`.
+
+### Browser extension
+
+Adds a **Review map** button to GitHub pull requests. It needs no permissions and only reads the page URL.
+See [extension/](extension/) to load it in Chrome, Edge or Firefox.
 
 ## What it checks
 
 50 checks across security, data, money, tests, error handling, dependencies, CI and config, API changes and code hygiene.
 A few examples:
 
-| Rule | Why |
+| Check | Why |
 | --- | --- |
 | Looks like a secret | Keys and tokens in code stay in git history for good |
 | SQL built from strings | How SQL injection happens |
@@ -43,27 +132,24 @@ A few examples:
 | `pull_request_target` trigger | Runs fork code with access to your secrets |
 | Repeated block of code | Copies drift apart; a common trait of generated code |
 
-Every rule is plain data in [`src/core/rules.ts`](src/core/rules.ts). The same diff always gives the same result.
-
-## Inputs
-
-- Paste the output of `git diff`, `git show` or a `.patch` file
-- Drop a `.diff` file anywhere on the page
-- Paste a public GitHub pull request link. The diff is downloaded straight from api.github.com to your browser.
+Every rule is plain data in [`src/core/rules.ts`](src/core/rules.ts). The same diff always gives the same result,
+everywhere: the web app, the Action, the CLI and the MCP server share one engine.
 
 ## Privacy
 
-The analysis happens in your browser. The live site's Content-Security-Policy only allows connections to itself and
-api.github.com (for PR links), so your code can't be sent anywhere else.
+The web app runs in your browser. Its Content-Security-Policy only allows connections to itself and api.github.com
+(for PR links), so your code can't be sent anywhere else. The CLI and MCP server only call GitHub when you pass `--pr`.
+The Action talks only to the GitHub API of your own repository.
 
-## Run it yourself
+## Develop
 
 ```bash
 git clone https://github.com/yuvraj-ships/reviewmap.git
 cd reviewmap
 npm install
-npm run dev
+npm run dev          # web app
 npm test
+npm run build:node   # CLI to lib/, Action to action/
 ```
 
 ## Next
@@ -71,10 +157,7 @@ npm test
 - [ ] Custom rules and weights per repo (`.reviewmap.json`)
 - [ ] "What changed since my last review"
 - [ ] Share a report by link, with nothing uploaded
-- [ ] Export to SARIF for GitHub code scanning
-- [ ] A GitHub Action that posts the map on every PR
-- [ ] `npx reviewmap` for the terminal and pre-push hooks
-- [ ] An MCP server so coding agents can check their own work before handing it over
+- [ ] More rule packs for specific languages and frameworks
 
 ## About
 

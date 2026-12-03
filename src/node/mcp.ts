@@ -1,0 +1,137 @@
+/**
+ * A small Model Context Protocol server over stdio (newline-delimited JSON-RPC 2.0), so coding
+ * agents can check their own changes before handing them over. No dependencies.
+ */
+import { createInterface } from 'node:readline';
+import { analyze } from '../core/analyze.js';
+import { RULES } from '../core/rules.js';
+import { formatMarkdown } from './format.js';
+import { changes } from './git.js';
+
+interface Request {
+  jsonrpc: '2.0';
+  id?: string | number | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+const INSTRUCTIONS =
+  'Review Map ranks code changes by how carefully a person should review them, with plain reasons (removed auth checks, ' +
+  'destructive migrations, disabled tests, secrets, swallowed errors and more). It is rule-based and fast. ' +
+  'Call review_changes after you finish editing and before you hand work back. Fix what you can, and tell the user about the rest.';
+
+const TOOLS = [
+  {
+    name: 'review_changes',
+    title: 'Review my changes',
+    description:
+      'Rank the changes in a git repository by review risk. By default compares the current branch (commits and uncommitted edits) with the default branch. Returns each risky file with what was found, why it matters and what to check.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Repository folder. Defaults to the folder the server was started in.' },
+        base: { type: 'string', description: 'Branch, tag or commit to compare with. Defaults to the default branch.' },
+        staged: { type: 'boolean', description: 'Only review staged changes.' },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'review_diff',
+    title: 'Review a diff',
+    description: 'Rank a unified diff (git diff or .patch text) by review risk, with reasons and what to check.',
+    inputSchema: {
+      type: 'object',
+      properties: { diff: { type: 'string', description: 'Unified diff text.' } },
+      required: ['diff'],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'list_rules',
+    title: 'List rules',
+    description: 'List every check Review Map runs, with its severity and why it matters.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+];
+
+function text(s: string, isError = false) {
+  return { content: [{ type: 'text', text: s }], isError };
+}
+
+function review(diff: string, label: string) {
+  const r = analyze(diff);
+  if (!r.files.length) return text(`No changes found (${label}).`);
+  return text(`Reviewed ${label}.\n\n` + formatMarkdown(r, { detail: true }));
+}
+
+function callTool(name: string, args: Record<string, unknown>, cwd: string) {
+  try {
+    switch (name) {
+      case 'review_changes': {
+        const c = changes({
+          cwd: typeof args.path === 'string' && args.path ? args.path : cwd,
+          base: typeof args.base === 'string' && args.base ? args.base : undefined,
+          staged: args.staged === true,
+        });
+        return review(c.diff, c.label);
+      }
+      case 'review_diff':
+        if (typeof args.diff !== 'string') return text('Pass the diff text as "diff".', true);
+        return review(args.diff, 'the diff');
+      case 'list_rules':
+        return text(RULES.map((r) => `- ${r.id} (${r.category}, severity ${r.severity}): ${r.title}. ${r.why}`).join('\n'));
+      default:
+        return undefined;
+    }
+  } catch (err) {
+    return text(err instanceof Error ? err.message : String(err), true);
+  }
+}
+
+/** Handle one JSON-RPC message. Returns the response, or undefined for notifications. */
+export function handle(msg: Request, version: string, cwd = process.cwd()): object | undefined {
+  const reply = (result: object) => ({ jsonrpc: '2.0', id: msg.id ?? null, result });
+  const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } });
+  const isNotification = msg.id === undefined;
+
+  switch (msg.method) {
+    case 'initialize':
+      return reply({
+        protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : '2025-06-18',
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'reviewmap', title: 'Review Map', version },
+        instructions: INSTRUCTIONS,
+      });
+    case 'ping':
+      return reply({});
+    case 'tools/list':
+      return reply({ tools: TOOLS });
+    case 'tools/call': {
+      const name = String(msg.params?.name ?? '');
+      const result = callTool(name, (msg.params?.arguments as Record<string, unknown>) ?? {}, cwd);
+      return result ? reply(result) : fail(-32602, `Unknown tool: ${name}`);
+    }
+    default:
+      return isNotification ? undefined : fail(-32601, `Method not found: ${msg.method}`);
+  }
+}
+
+export function serve(version: string): void {
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const send = (o: object) => process.stdout.write(JSON.stringify(o) + '\n');
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    let msg: Request;
+    try {
+      msg = JSON.parse(line) as Request;
+    } catch {
+      send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+      return;
+    }
+    const res = handle(msg, version);
+    if (res) send(res);
+  });
+  process.stderr.write(`reviewmap MCP server ${version} ready on stdio\n`);
+}

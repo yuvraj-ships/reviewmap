@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { analyze } from '../src/core/analyze.js';
+import { atLeast, verdict } from '../src/core/summary.js';
+import { SAMPLES } from '../src/samples/index.js';
+import { formatJson, formatMarkdown, formatSarif, formatText } from '../src/node/format.js';
+import { handle } from '../src/node/mcp.js';
+
+const refund = analyze(SAMPLES.find((s) => s.id === 'refund')!.diff);
+const tidy = analyze(SAMPLES.find((s) => s.id === 'tidy')!.diff);
+
+describe('summary', () => {
+  it('says how worried to be', () => {
+    expect(verdict(refund)).toMatch(/files? needs? a careful look/);
+    expect(verdict(tidy)).toBe('Nothing alarming. A normal read-through is enough.');
+  });
+  it('compares levels for --fail-on', () => {
+    expect(atLeast(refund, 'critical')).toBe(true);
+    expect(atLeast(tidy, 'high')).toBe(false);
+    expect(atLeast(tidy, 'low')).toBe(true);
+  });
+});
+
+describe('formats', () => {
+  it('prints plain text without colour codes when asked', () => {
+    const t = formatText(refund, { color: false });
+    expect(t).not.toContain('\u001b[');
+    expect(t).toContain('src/api/payments/refund.ts');
+    expect(t).toContain('(use --all)');
+  });
+  it('writes a PR comment with links, checklist and marker', () => {
+    const md = formatMarkdown(refund, { marker: '<!-- m -->', blobBase: 'https://github.com/o/r/blob/abc/', mapUrl: 'https://x/#/pr/o/r/1' });
+    expect(md.startsWith('<!-- m -->')).toBe(true);
+    expect(md).toContain('| Critical | [`src/api/payments/refund.ts`](https://github.com/o/r/blob/abc/src/api/payments/refund.ts#L');
+    expect(md).toContain('<summary>Review checklist');
+    expect(md).toContain('[Open the full map](https://x/#/pr/o/r/1)');
+  });
+  it('writes detailed Markdown for agents', () => {
+    const md = formatMarkdown(refund, { detail: true });
+    expect(md).toContain('Check:');
+    expect(md).not.toContain('<details>');
+  });
+  it('writes valid-looking JSON and SARIF', () => {
+    const j = JSON.parse(formatJson(refund)) as { level: string; files: unknown[] };
+    expect(j.level).toBe('critical');
+    expect(j.files.length).toBe(refund.files.length);
+    const s = JSON.parse(formatSarif(refund, '1.0.0')) as { version: string; runs: { results: { ruleIndex: number; locations: { physicalLocation: { region?: { startLine: number } } }[] }[]; tool: { driver: { rules: unknown[] } } }[] };
+    expect(s.version).toBe('2.1.0');
+    const run = s.runs[0]!;
+    expect(run.results.length).toBeGreaterThan(5);
+    for (const r of run.results) expect(r.ruleIndex).toBeLessThan(run.tool.driver.rules.length);
+    expect(run.results.some((r) => r.locations[0]?.physicalLocation.region?.startLine)).toBe(true);
+  });
+});
+
+describe('MCP server', () => {
+  const call = (method: string, params?: Record<string, unknown>, notify = false) => handle({ jsonrpc: '2.0', ...(notify ? {} : { id: 1 }), method, params }, '1.0.0') as Record<string, any> | undefined;
+
+  it('initializes and lists tools', () => {
+    const init = call('initialize', { protocolVersion: '2025-06-18' })!;
+    expect(init.result.serverInfo.name).toBe('reviewmap');
+    expect(init.result.protocolVersion).toBe('2025-06-18');
+    expect(init.result.capabilities.tools).toBeDefined();
+    expect(call('notifications/initialized', undefined, true)).toBeUndefined();
+    expect(call('tools/list')!.result.tools.map((t: { name: string }) => t.name)).toEqual(['review_changes', 'review_diff', 'list_rules']);
+  });
+  it('reviews a diff', () => {
+    const res = call('tools/call', { name: 'review_diff', arguments: { diff: SAMPLES[0]!.diff } })!;
+    expect(res.result.isError).toBe(false);
+    expect(res.result.content[0].text).toContain('need a careful look');
+  });
+  it('reports bad input as a tool error and unknown methods as protocol errors', () => {
+    expect(call('tools/call', { name: 'review_diff', arguments: {} })!.result.isError).toBe(true);
+    expect(call('tools/call', { name: 'nope', arguments: {} })!.error.code).toBe(-32602);
+    expect(call('resources/list')!.error.code).toBe(-32601);
+    expect(call('tools/call', { name: 'review_changes', arguments: { path: '/definitely/not/a/repo' } })!.result.isError).toBe(true);
+  });
+});

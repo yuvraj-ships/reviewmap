@@ -1,0 +1,37 @@
+name: Review Map
+description: Rank every change in a pull request by risk and post where reviewers should look first. Rule-based, no AI, nothing leaves GitHub.
+author: Ships Free
+branding:
+  icon: map
+  color: yellow
+
+inputs:
+  token:
+    description: Token used to read the diff and post the comment.
+    default: ${{ github.token }}
+  comment:
+    description: Post (and keep updating) one comment on the pull request.
+    default: 'true'
+  annotations:
+    description: Mark the riskiest lines in the Files changed tab.
+    default: 'true'
+  fail-on:
+    description: Fail the check when the pull request reaches this level. none, low, medium, high or critical.
+    default: none
+  sarif:
+    description: Also write a SARIF file to this path, for github/codeql-action/upload-sarif.
+    default: ''
+
+outputs:
+  level:
+    description: Overall level. skip, low, medium, high or critical.
+  minutes:
+    description: Rough minutes for a careful review.
+  files-to-review:
+    description: Number of files that need review.
+  flags:
+    description: Number of things flagged.
+
+runs:
+  using: node24
+  main: action/index.mjs

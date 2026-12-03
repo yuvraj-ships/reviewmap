@@ -79,26 +79,35 @@ function load(text: string, label: string) {
 
 const PR_URL = /^https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
 
-async function loadPR(url: string, button: HTMLButtonElement) {
+async function loadPR(url: string, button?: HTMLButtonElement) {
   const m = PR_URL.exec(url.trim());
   if (!m) {
     toast('Use a link like https://github.com/owner/repo/pull/123', true);
     return;
   }
   const [, owner, repo, num] = m;
-  button.disabled = true;
-  button.textContent = 'Loading…';
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Loading…';
+  }
   try {
     const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls/${num}`, { headers: { Accept: 'application/vnd.github.v3.diff' } });
+    if (res.status === 406) throw new Error('That pull request is too big for GitHub to send as one diff. Run npx reviewmap in the repo instead.');
     if (res.status === 404) throw new Error('Not found. Only public repositories work with links; for private ones, paste the diff.');
     if (res.status === 403 || res.status === 429) throw new Error('GitHub’s rate limit was hit (60 requests an hour without signing in). Paste the diff instead, or try later.');
     if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
     load(await res.text(), `${owner}/${repo}#${num}`);
   } catch (err) {
     toast(err instanceof Error ? err.message : 'Couldn’t load that pull request.', true);
+    if (!button) {
+      history.replaceState(null, '', '#/');
+      renderHome();
+    }
   } finally {
-    button.disabled = false;
-    button.textContent = 'Load';
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Load';
+    }
   }
 }
 
@@ -467,6 +476,13 @@ function route() {
       load(s.diff, `Sample: ${s.title}`);
       return;
     }
+  }
+  // #/pr/owner/repo/123: used by the GitHub Action comment and the browser extension.
+  const pr = /^#\/pr\/([\w.-]+)\/([\w.-]+)\/(\d+)$/.exec(hash);
+  if (pr) {
+    renderHome();
+    void loadPR(`https://github.com/${pr[1]}/${pr[2]}/pull/${pr[3]}`);
+    return;
   }
   if (hash === '#/report' && report) renderReport();
   else renderHome();
