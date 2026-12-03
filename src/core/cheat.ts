@@ -6,6 +6,7 @@
  */
 import { kindOf } from './classify.js';
 import { parseDiff } from './diff.js';
+import { NO_CONFIG, type LoadedConfig } from './config.js';
 import type { DiffLine, FileDiff, FileKind } from './types.js';
 
 export type CheatSeverity = 'high' | 'medium' | 'low';
@@ -100,7 +101,7 @@ const short = (t: string) => {
   return s.length > 140 ? s.slice(0, 137) + '…' : s;
 };
 
-export function detectCheats(diff: string | FileDiff[]): CheatReport {
+export function detectCheats(diff: string | FileDiff[], config: LoadedConfig = NO_CONFIG): CheatReport {
   const files = prep(diff).filter((f) => f.kind !== 'lockfile' && f.kind !== 'generated' && f.kind !== 'asset' && !f.file.binary);
   const { wasAdded, wasRemoved } = moved(files);
   const out: CheatFinding[] = [];
@@ -408,7 +409,12 @@ export function detectCheats(diff: string | FileDiff[]): CheatReport {
   // One finding per (rule, file, line); at most 4 of the same rule per file.
   const seen = new Set<string>();
   const perRule = new Map<string, number>();
+  const toCheat = (s: number): CheatSeverity => (s >= 3 ? 'high' : s === 2 ? 'medium' : 'low');
   const findings = out.filter((f) => {
+    if (config.ignored(f.path)) return false;
+    const s = config.severity(f.id);
+    if (s === null) return false;
+    if (s) f.severity = toCheat(s);
     const key = `${f.id}|${f.path}|${f.line ?? ''}`;
     if (seen.has(key)) return false;
     seen.add(key);

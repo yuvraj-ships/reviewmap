@@ -17,6 +17,8 @@ import { SITE } from './core/summary.js';
 import { detectCheats, type CheatReport } from './core/cheat.js';
 import { cheatSample, CHEAT_SAMPLE_TITLE } from './samples/cheat.js';
 import { renderCheatHome, renderCheatReport, type CheatDeps } from './ui/cheat.js';
+import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from './core/config.js';
+import { sinceReview } from './core/interdiff.js';
 
 // ---------------------------------------------------------------------------- state
 
@@ -27,6 +29,20 @@ let selected: string | undefined;
 let view: 'files' | 'checklist' = 'files';
 const reviewed = new Set<string>();
 const checked = new Set<number>();
+/** The repo's .reviewmap.json (pull request links only). */
+let reportConfig: LoadedConfig = NO_CONFIG;
+/** What changed since the last review, when the pull request has one. */
+interface SinceInfo {
+  who: string;
+  sha: string;
+  diff: string;
+  files: number;
+  unchanged: number;
+}
+let since: SinceInfo | undefined;
+let fullDiff = '';
+let fullLabel = '';
+let sinceOnly = false;
 const app = $('#app');
 
 const LEVEL_LABEL: Record<Level, string> = { critical: 'Critical', high: 'Careful', medium: 'Look', low: 'Glance', skip: 'Skip' };
@@ -69,22 +85,79 @@ async function copy(text: string, what: string) {
 
 // ---------------------------------------------------------------------------- loading
 
-function load(text: string, label: string) {
-  const r = analyze(text);
+function load(text: string, label: string, extra: { config?: LoadedConfig; since?: SinceInfo } = {}) {
+  const config = extra.config ?? NO_CONFIG;
+  const r = analyze(text, config);
   if (!r.files.length) {
     toast('That doesn’t look like a diff. Paste the output of git diff, or a .patch file.', true);
     return false;
   }
+  reportConfig = config;
+  since = extra.since;
+  fullDiff = text;
+  fullLabel = label;
+  sinceOnly = false;
+  reviewed.clear();
+  show(r, text, label);
+  return true;
+}
+
+function show(r: Report, text: string, label: string) {
   report = r;
   reportDiff = text;
   sourceLabel = label;
-  reviewed.clear();
   checked.clear();
   view = 'files';
   selected = r.files.find((f) => f.level !== 'skip')?.file.path ?? r.files[0]!.file.path;
   if (location.hash !== '#/report') location.hash = '#/report';
   else renderReport();
-  return true;
+}
+
+/** Switch between the whole pull request and only what changed since the last review. */
+function toggleSince() {
+  if (!since) return;
+  sinceOnly = !sinceOnly;
+  const d = sinceOnly ? since.diff : fullDiff;
+  show(analyze(d, reportConfig), d, sinceOnly ? `${fullLabel} since ${since.who} review` : fullLabel);
+}
+
+const GH = 'https://api.github.com';
+
+async function ghJSON<T>(path: string): Promise<T | undefined> {
+  try {
+    const res = await fetch(GH + path, { headers: { Accept: 'application/vnd.github+json' } });
+    return res.ok ? ((await res.json()) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** .reviewmap.json from the base branch, as the GitHub Action reads it. */
+async function repoConfig(owner: string, repo: string, sha: string): Promise<LoadedConfig> {
+  try {
+    const res = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${sha}/${CONFIG_FILE}`);
+    if (!res.ok) return NO_CONFIG;
+    const c = loadConfig(await res.text());
+    if (c.errors.length) toast(`Problem in ${CONFIG_FILE}: ${c.errors[0]}`, true);
+    return c;
+  } catch {
+    return NO_CONFIG;
+  }
+}
+
+/** The latest human review, and what changed in the pull request since it. */
+async function sinceLast(owner: string, repo: string, num: string, pr: { base: { sha: string }; head: { sha: string } }, diff: string): Promise<SinceInfo | undefined> {
+  const reviews = await ghJSON<{ commit_id?: string; state?: string; user?: { login?: string; type?: string } }[]>(`/repos/${owner}/${repo}/pulls/${num}/reviews?per_page=100`);
+  const last = reviews?.filter((r) => r.commit_id && r.state !== 'PENDING' && r.user?.type !== 'Bot').pop();
+  if (!last?.commit_id || last.commit_id === pr.head.sha) return undefined;
+  try {
+    const res = await fetch(`${GH}/repos/${owner}/${repo}/compare/${pr.base.sha}...${last.commit_id}`, { headers: { Accept: 'application/vnd.github.v3.diff' } });
+    if (!res.ok) return undefined;
+    const s = sinceReview(await res.text(), diff);
+    return { who: last.user?.login ? `${last.user.login}’s` : 'the last', sha: last.commit_id.slice(0, 7), diff: s.diff, files: s.files.length, unchanged: s.unchanged.length };
+  } catch {
+    return undefined;
+  }
 }
 
 const PR_URL = /^https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
@@ -106,7 +179,10 @@ async function loadPR(url: string, button?: HTMLButtonElement) {
     if (res.status === 404) throw new Error('Not found. Only public repositories work with links; for private ones, paste the diff.');
     if (res.status === 403 || res.status === 429) throw new Error('GitHub’s rate limit was hit (60 requests an hour without signing in). Paste the diff instead, or try later.');
     if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
-    load(await res.text(), `${owner}/${repo}#${num}`);
+    const diff = await res.text();
+    const pr = await ghJSON<{ base: { sha: string }; head: { sha: string } }>(`/repos/${owner}/${repo}/pulls/${num}`);
+    const [config, s] = pr ? await Promise.all([repoConfig(owner!, repo!, pr.base.sha), sinceLast(owner!, repo!, num!, pr, diff)]) : [NO_CONFIG, undefined];
+    load(diff, `${owner}/${repo}#${num}`, { config, since: s });
   } catch (err) {
     toast(err instanceof Error ? err.message : 'Couldn’t load that pull request.', true);
     if (!button) {
@@ -364,9 +440,10 @@ function renderReport() {
       h(
         'header',
         { className: 'summary' },
-        h('div', { className: 'summary-main' }, levelChip(r.level), h('div', {}, h('h1', { className: 'verdict' }, verdict), h('p', { className: 'muted small mono' }, `${sourceLabel} · ${r.totals.files} files · +${r.totals.additions} −${r.totals.deletions} · about ${r.minutes} min to review${skipped.length ? ` · ${skipped.length} skipped (${r.totals.skippedLines} lines)` : ''}`))),
+        h('div', { className: 'summary-main' }, levelChip(r.level), h('div', {}, h('h1', { className: 'verdict' }, verdict), h('p', { className: 'muted small mono' }, `${sourceLabel} · ${r.totals.files} file${r.totals.files === 1 ? "" : "s"} · +${r.totals.additions} −${r.totals.deletions} · about ${r.minutes} min to review${skipped.length ? ` · ${skipped.length} skipped (${r.totals.skippedLines} lines)` : ''}`))),
         h('div', { className: 'summary-actions' }, copyBtn, newBtn),
       ),
+      sinceBanner(),
       cheatBanner(),
       r.prFindings.length ? h('ul', { className: 'pr-flags' }, r.prFindings.map((f) => h('li', {}, sevChip(f.severity), h('b', {}, f.title), h('span', { className: 'muted' }, ` ${f.why}`)))) : null,
       h(
@@ -390,9 +467,24 @@ function renderReport() {
   requestAnimationFrame(() => renderMap(map, r, true));
 }
 
+/** "N files changed since the last review", with a switch to show only those. */
+function sinceBanner(): HTMLElement | null {
+  if (!since) return null;
+  const s = since;
+  const text = sinceOnly
+    ? `Showing only what changed since ${s.who} review (${s.sha}).`
+    : s.files
+      ? `${s.files} file${s.files === 1 ? '' : 's'} changed since ${s.who} review (${s.sha}), ${s.unchanged} unchanged.`
+      : `Nothing new since ${s.who} review (${s.sha}). A rebase or merge from the base branch doesn’t count.`;
+  if (!sinceOnly && !s.files) return h('p', { className: 'since-banner' }, h('b', {}, 'Since the last review: '), h('span', {}, text));
+  const go = h('button', { className: 'since-banner-go', type: 'button' }, sinceOnly ? 'Show everything' : 'Show only these →');
+  go.addEventListener('click', toggleSince);
+  return h('p', { className: 'since-banner' }, h('b', {}, 'Since the last review: '), h('span', {}, text), go);
+}
+
 /** A link to "Did the AI cheat?" when this diff has shortcuts in it. */
 function cheatBanner(): HTMLElement | null {
-  const c = detectCheats(reportDiff);
+  const c = detectCheats(reportDiff, reportConfig);
   if (c.verdict === 'clean') return null;
   const a = h(
     'a',

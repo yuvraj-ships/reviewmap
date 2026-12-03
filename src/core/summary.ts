@@ -15,6 +15,8 @@ export function noiseText(f: FileReport): string {
       return 'nothing to review';
     case 'lockfile':
       return 'lockfile';
+    case 'ignored':
+      return 'ignored in .reviewmap.json';
     default:
       return `${f.noise} file`;
   }

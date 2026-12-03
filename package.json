@@ -1,6 +1,6 @@
 {
   "name": "reviewmap",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Review pull requests by risk, check if your app is safe to launch, catch coding agents that cheat, and put a seatbelt on Claude Code. CLI, GitHub Action, MCP server and web app. Rule-based, no AI.",
   "license": "MIT",
   "type": "module",

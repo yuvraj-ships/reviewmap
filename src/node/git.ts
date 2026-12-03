@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '-M'];
@@ -84,4 +86,51 @@ export async function fetchPullRequest(url: string, token = process.env.GITHUB_T
   if (res.status === 403 || res.status === 429) throw new Error('GitHub rate limit hit. Set GITHUB_TOKEN to get a higher limit.');
   if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
   return { diff: await res.text(), label: `${owner}/${repo}#${num}` };
+}
+
+/** The patch as it was at an earlier commit: that commit against where it left the base branch. */
+export function patchAt(cwd: string, commit: string, base?: string): string {
+  if (!tryGit(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], cwd)) throw new Error(`Can't find "${commit}". If the branch was rebased, the old commit may be gone; use a commit that still exists.`);
+  const b = base ?? defaultBase(cwd);
+  const from = (b && tryGit(['merge-base', commit, b], cwd)) || `${commit}~0`;
+  return git(['diff', from, commit, ...DIFF_FLAGS], cwd);
+}
+
+function markFile(cwd: string): string | undefined {
+  const p = tryGit(['rev-parse', '--git-path', 'reviewmap-last.json'], cwd);
+  return p ? (isAbsolute(p) ? p : join(cwd, p)) : undefined;
+}
+
+const branchOf = (cwd: string) => tryGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd) ?? 'HEAD';
+
+/** Remember HEAD as "reviewed" for this branch (stored inside .git, never committed). */
+export function markReviewed(cwd: string): string {
+  const file = markFile(cwd);
+  const head = tryGit(['rev-parse', 'HEAD'], cwd);
+  if (!file || !head) throw new Error('Not inside a git repository with commits.');
+  let all: Record<string, string> = {};
+  try {
+    all = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+  } catch {
+    /* first mark */
+  }
+  all[branchOf(cwd)] = head;
+  writeFileSync(file, JSON.stringify(all, null, 2) + '\n');
+  return head;
+}
+
+/** The commit last marked as reviewed on this branch. */
+export function lastReviewed(cwd: string): string | undefined {
+  const file = markFile(cwd);
+  if (!file) return undefined;
+  try {
+    return (JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>)[branchOf(cwd)];
+  } catch {
+    return undefined;
+  }
+}
+
+/** The repository's top folder, or the folder itself outside git. */
+export function repoRoot(cwd: string): string {
+  return tryGit(['rev-parse', '--show-toplevel'], cwd) ?? cwd;
 }

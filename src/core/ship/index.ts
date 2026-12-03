@@ -4,6 +4,7 @@ import { detectStack, isDocs, isTest, sideOf } from './project.js';
 import type { Project, ShipFinding, ShipNote, ShipReport, ShipSeverity } from './types.js';
 import { declaredDeps, lookupPackage, POPULAR_NPM, POPULAR_PYPI, type Dep, type Ecosystem, type RegistryInfo } from '../packages.js';
 import { registryFindings } from './extra.js';
+import { CONFIG_FILE, loadConfig, type LoadedConfig } from '../config.js';
 
 export * from './types.js';
 export { wanted, MAX_FILES, MAX_READ_BYTES } from './project.js';
@@ -28,9 +29,9 @@ export function verdictOf(findings: ShipFinding[]): string {
   return 'No launch blockers found.';
 }
 
-export function runShip(project: Project): ShipReport {
+export function runShip(project: Project, config: LoadedConfig = loadConfig(project.files.find((f) => f.path === CONFIG_FILE)?.text)): ShipReport {
   const stack = detectStack(project.files);
-  const files: Scanned[] = project.files.map((f) => ({
+  const files: Scanned[] = project.files.filter((f) => !config.ignored(f.path)).map((f) => ({
     path: f.path,
     text: f.text,
     lines: f.text ? f.text.split(/\r?\n/) : [],
@@ -52,8 +53,10 @@ export function runShip(project: Project): ShipReport {
 
   const findings: ShipFinding[] = [];
   const checks = CHECKS.map((check) => {
-    if (check.applies && !check.applies(ctx)) return { id: check.id, name: check.name, passed: check.passed, status: 'skip' as const, count: 0 };
+    const setting = config.severity(check.id);
+    if (setting === null || (check.applies && !check.applies(ctx))) return { id: check.id, name: check.name, passed: check.passed, status: 'skip' as const, count: 0 };
     const found = check.run(ctx).filter((f) => !ignoredLine(f));
+    if (setting) for (const f of found) f.severity = SEVERITY_ORDER[4 - setting]!;
     findings.push(...found);
     return { id: check.id, name: check.name, passed: check.passed, status: found.length ? ('fail' as const) : ('pass' as const), count: found.length };
   });
@@ -90,6 +93,7 @@ export function runShip(project: Project): ShipReport {
     ctx.manual.push({ title: 'Only committed files were checked', text: 'Files that aren’t in the GitHub repo (your local .env, settings in your hosting dashboard) weren’t checked. Run npx reviewmap ship in the project folder for the full picture.' });
   }
 
+  config.errors.forEach((e, i) => ctx.manual.push({ title: `Problem in ${CONFIG_FILE}${config.errors.length > 1 ? ` (${i + 1})` : ''}`, text: e }));
   return rescore({
     project: project.name,
     source: project.source,

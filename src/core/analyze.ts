@@ -2,6 +2,7 @@ import type { Category, Finding, FileDiff, FileReport, Level, Report, Severity }
 import { parseDiff } from './diff.js';
 import { kindOf, language, whitespaceOnly } from './classify.js';
 import { RULES, type Ctx } from './rules.js';
+import { NO_CONFIG, type LoadedConfig } from './config.js';
 
 const WEIGHT: Record<Severity, number> = { 1: 1, 2: 4, 3: 10, 4: 25 };
 /** At most this many line findings of one rule per file (the rest would be noise). */
@@ -70,13 +71,41 @@ function copyPaste(files: FileReport[]): Finding[] {
   return out;
 }
 
-export function analyze(diffText: string): Report {
+/** Apply .reviewmap.json rule settings: drop rules that are off, change severities. */
+function tune(findings: Finding[], config: LoadedConfig): Finding[] {
+  const out: Finding[] = [];
+  for (const f of findings) {
+    const s = config.severity(f.rule);
+    if (s === null) continue;
+    out.push(s ? { ...f, severity: s } : f);
+  }
+  return out;
+}
+
+export function analyze(diffText: string, config: LoadedConfig = NO_CONFIG): Report {
   const files = parseDiff(diffText);
   const reports: FileReport[] = files.map((file) => {
     const kind = kindOf(file);
     const ctx: Ctx = { path: file.path, kind, language: language(file.path) };
-    const noise = noiseOf(file, kind);
+    const noise: FileReport['noise'] = config.ignored(file.path) ? 'ignored' : noiseOf(file, kind);
     const findings: Finding[] = [];
+    if (noise === 'ignored') return { file, kind, language: ctx.language, noise, findings, score: 0, level: 'skip' as Level };
+
+    // Your own rules from .reviewmap.json.
+    if (!noise)
+      for (const c of config.custom) {
+        if (!c.where(file.path)) continue;
+        let hits = 0;
+        for (const h of file.hunks)
+          for (const l of h.lines) {
+            if (l.type !== (c.rule.on ?? 'add') || hits >= MAX_PER_RULE || l.text.length > 2000 || !c.re.test(l.text)) continue;
+            hits++;
+            findings.push({
+              rule: c.rule.id, title: c.rule.title, why: c.rule.why ?? 'A rule from this repo’s .reviewmap.json.', check: c.rule.check ?? c.rule.why ?? c.rule.title,
+              severity: c.severity, category: c.rule.category ?? 'hygiene', path: file.path, line: l.type === 'add' ? l.newNo : l.oldNo, lineType: l.type, excerpt: l.text.trim().slice(0, 160),
+            });
+          }
+      }
 
     for (const rule of RULES) {
       if (rule.scope === 'file') {
@@ -143,8 +172,22 @@ export function analyze(diffText: string): Report {
   for (const f of copyPaste(reports)) reports.find((r) => r.file.path === f.path)?.findings.push(f);
 
   for (const r of reports) {
+    if (r.noise === 'ignored') continue;
+    r.findings = tune(r.findings, config);
+    // Paths your team marked as sensitive never go below the level you chose.
+    const watched = config.watch(r.file.path);
+    if (watched) {
+      const sev = ({ low: 1, medium: 2, high: 3, critical: 4 } as const)[watched];
+      r.findings.push({
+        rule: 'watched-path', category: 'config', severity: sev,
+        title: 'Your team marked this path as sensitive',
+        why: `.reviewmap.json lists this path under "watch" as ${watched}.`,
+        check: 'Ask someone who owns this area to review it.',
+        path: r.file.path,
+      });
+    }
     r.findings.sort((a, b) => b.severity - a.severity || (a.line ?? 0) - (b.line ?? 0));
-    Object.assign(r, levelOf(r.findings, r.noise));
+    Object.assign(r, levelOf(r.findings, watched ? undefined : r.noise));
   }
   reports.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.score - a.score || a.file.path.localeCompare(b.file.path));
 
@@ -170,6 +213,7 @@ export function analyze(diffText: string): Report {
     });
   }
 
+  prFindings.splice(0, prFindings.length, ...tune(prFindings, config));
   const skipped = reports.filter((r) => r.level === 'skip');
   const changed = (r: FileReport) => r.file.additions + r.file.deletions;
   const minutes = Math.max(

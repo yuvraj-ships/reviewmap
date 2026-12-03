@@ -60,7 +60,7 @@ export interface FileReport {
   kind: FileKind;
   language: string;
   /** Why this file can be skipped, when it can. */
-  noise?: 'generated' | 'lockfile' | 'formatting' | 'rename' | 'binary';
+  noise?: 'generated' | 'lockfile' | 'formatting' | 'rename' | 'binary' | 'ignored';
   findings: Finding[];
   score: number;
   level: Level;

@@ -1,6 +1,6 @@
 // src/node/action.ts
 import { execFileSync as execFileSync4 } from "child_process";
-import { appendFileSync, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "fs";
+import { appendFileSync, readFileSync as readFileSync4, writeFileSync as writeFileSync3 } from "fs";
 
 // src/core/diff.ts
 var HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
@@ -703,6 +703,84 @@ var RULES = [
 ];
 var SEVERITY_LABEL = { 1: "Glance", 2: "Look", 3: "Careful", 4: "Critical" };
 
+// src/core/config.ts
+var CONFIG_FILE = ".reviewmap.json";
+function globToRegExp(glob) {
+  let g = glob.trim().replace(/^\.\//, "");
+  const anchored = g.startsWith("/") || g.replace(/\/$/, "").includes("/");
+  g = g.replace(/^\//, "");
+  if (g.endsWith("/")) g += "**";
+  let re = "";
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === "*" && g[i + 1] === "*") {
+      i++;
+      if (g[i + 1] === "/") {
+        i++;
+        re += "(?:.*/)?";
+      } else re += ".*";
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${anchored ? "" : "(?:.*/)?"}${re}(?:/.*)?$`);
+}
+var SEV = { low: 1, medium: 2, high: 3, critical: 4 };
+var toSeverity = (s, fallback) => typeof s === "number" ? Math.min(4, Math.max(1, s)) : s && s !== "off" ? SEV[s] ?? fallback : fallback;
+var NO_CONFIG = { raw: {}, ignored: () => false, severity: () => void 0, watch: () => void 0, custom: [], errors: [] };
+function loadConfig(text) {
+  if (!text?.trim()) return NO_CONFIG;
+  const errors = [];
+  let raw;
+  try {
+    raw = JSON.parse(text.replace(/^﻿/, ""));
+  } catch (err) {
+    return { ...NO_CONFIG, errors: [`${CONFIG_FILE} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`] };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...NO_CONFIG, errors: [`${CONFIG_FILE} should be a JSON object.`] };
+  for (const k of Object.keys(raw)) if (!["ignore", "rules", "watch", "custom", "$schema"].includes(k)) errors.push(`Unknown setting "${k}" (use ignore, rules, watch or custom).`);
+  const strings = (v, what) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : (v !== void 0 && errors.push(`"${what}" should be a list of path patterns.`), []);
+  const ignore = strings(raw.ignore, "ignore").map(globToRegExp);
+  const rules = /* @__PURE__ */ new Map();
+  for (const [id, v] of Object.entries(raw.rules ?? {})) {
+    if (v === "off") rules.set(id, null);
+    else if (typeof v === "number" && v >= 1 && v <= 4 || typeof v === "string" && v in SEV) rules.set(id, toSeverity(v, 2));
+    else errors.push(`rules.${id} should be "off", "low", "medium", "high" or "critical".`);
+  }
+  const watch = [];
+  for (const [glob, level] of Object.entries(raw.watch ?? {})) {
+    if (["low", "medium", "high", "critical"].includes(level)) watch.push([globToRegExp(glob), level]);
+    else errors.push(`watch."${glob}" should be "low", "medium", "high" or "critical".`);
+  }
+  const custom = [];
+  for (const [i, r] of (Array.isArray(raw.custom) ? raw.custom : []).entries()) {
+    if (!r || typeof r.id !== "string" || typeof r.title !== "string" || typeof r.pattern !== "string") {
+      errors.push(`custom[${i}] needs "id", "title" and "pattern".`);
+      continue;
+    }
+    try {
+      const re = new RegExp(r.pattern, (r.flags ?? "").replace(/[^imsu]/g, ""));
+      const globs = strings(r.paths, `custom[${i}].paths`).map(globToRegExp);
+      custom.push({ rule: r, re, where: (p) => !globs.length || globs.some((g) => g.test(p)), severity: toSeverity(r.severity, 2) });
+    } catch (err) {
+      errors.push(`custom[${i}] (${r.id}): the pattern isn\u2019t a valid regular expression (${err instanceof Error ? err.message : String(err)}).`);
+    }
+  }
+  return {
+    raw,
+    ignored: (p) => ignore.some((g) => g.test(p)),
+    severity: (rule) => rules.get(rule),
+    watch: (p) => {
+      const rank = { low: 1, medium: 2, high: 3, critical: 4 };
+      let best;
+      for (const [g, l] of watch) if (g.test(p) && (!best || rank[l] > rank[best])) best = l;
+      return best;
+    },
+    custom,
+    errors
+  };
+}
+
 // src/core/analyze.ts
 var WEIGHT = { 1: 1, 2: 4, 3: 10, 4: 25 };
 var MAX_PER_RULE = 4;
@@ -741,10 +819,10 @@ function copyPaste(files) {
     for (const h of r.file.hunks) {
       const lines = h.lines.filter((l) => l.type === "add" && l.text.trim().length > 6);
       for (let i = 0; i + WINDOW <= lines.length; i++) {
-        const key = lines.slice(i, i + WINDOW).map((l) => l.text.trim()).join("\n");
+        const key2 = lines.slice(i, i + WINDOW).map((l) => l.text.trim()).join("\n");
         const where2 = `${r.file.path}:${lines[i].newNo}`;
-        const first = seen.get(key);
-        if (first === void 0) seen.set(key, where2);
+        const first = seen.get(key2);
+        if (first === void 0) seen.set(key2, where2);
         else if (!reported.has(r.file.path + first) && first !== where2) {
           reported.add(r.file.path + first);
           out.push({
@@ -765,13 +843,45 @@ function copyPaste(files) {
   }
   return out;
 }
-function analyze(diffText) {
+function tune(findings, config) {
+  const out = [];
+  for (const f of findings) {
+    const s = config.severity(f.rule);
+    if (s === null) continue;
+    out.push(s ? { ...f, severity: s } : f);
+  }
+  return out;
+}
+function analyze(diffText, config = NO_CONFIG) {
   const files = parseDiff(diffText);
   const reports = files.map((file) => {
     const kind = kindOf(file);
     const ctx = { path: file.path, kind, language: language(file.path) };
-    const noise = noiseOf(file, kind);
+    const noise = config.ignored(file.path) ? "ignored" : noiseOf(file, kind);
     const findings = [];
+    if (noise === "ignored") return { file, kind, language: ctx.language, noise, findings, score: 0, level: "skip" };
+    if (!noise)
+      for (const c of config.custom) {
+        if (!c.where(file.path)) continue;
+        let hits = 0;
+        for (const h of file.hunks)
+          for (const l of h.lines) {
+            if (l.type !== (c.rule.on ?? "add") || hits >= MAX_PER_RULE || l.text.length > 2e3 || !c.re.test(l.text)) continue;
+            hits++;
+            findings.push({
+              rule: c.rule.id,
+              title: c.rule.title,
+              why: c.rule.why ?? "A rule from this repo\u2019s .reviewmap.json.",
+              check: c.rule.check ?? c.rule.why ?? c.rule.title,
+              severity: c.severity,
+              category: c.rule.category ?? "hygiene",
+              path: file.path,
+              line: l.type === "add" ? l.newNo : l.oldNo,
+              lineType: l.type,
+              excerpt: l.text.trim().slice(0, 160)
+            });
+          }
+      }
     for (const rule of RULES) {
       if (rule.scope === "file") {
         if (rule.test(file, ctx)) {
@@ -832,8 +942,23 @@ function analyze(diffText) {
   });
   for (const f of copyPaste(reports)) reports.find((r) => r.file.path === f.path)?.findings.push(f);
   for (const r of reports) {
+    if (r.noise === "ignored") continue;
+    r.findings = tune(r.findings, config);
+    const watched = config.watch(r.file.path);
+    if (watched) {
+      const sev = { low: 1, medium: 2, high: 3, critical: 4 }[watched];
+      r.findings.push({
+        rule: "watched-path",
+        category: "config",
+        severity: sev,
+        title: "Your team marked this path as sensitive",
+        why: `.reviewmap.json lists this path under "watch" as ${watched}.`,
+        check: "Ask someone who owns this area to review it.",
+        path: r.file.path
+      });
+    }
     r.findings.sort((a, b) => b.severity - a.severity || (a.line ?? 0) - (b.line ?? 0));
-    Object.assign(r, levelOf(r.findings, r.noise));
+    Object.assign(r, levelOf(r.findings, watched ? void 0 : r.noise));
   }
   reports.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.score - a.score || a.file.path.localeCompare(b.file.path));
   const prFindings = [];
@@ -860,6 +985,7 @@ function analyze(diffText) {
       check: "Could this be split into a few smaller pull requests?"
     });
   }
+  prFindings.splice(0, prFindings.length, ...tune(prFindings, config));
   const skipped = reports.filter((r) => r.level === "skip");
   const changed = (r) => r.file.additions + r.file.deletions;
   const minutes = Math.max(
@@ -916,6 +1042,8 @@ function noiseText(f) {
       return "nothing to review";
     case "lockfile":
       return "lockfile";
+    case "ignored":
+      return "ignored in .reviewmap.json";
     default:
       return `${f.noise} file`;
   }
@@ -1105,7 +1233,7 @@ var short = (t) => {
   const s = t.trim();
   return s.length > 140 ? s.slice(0, 137) + "\u2026" : s;
 };
-function detectCheats(diff) {
+function detectCheats(diff, config = NO_CONFIG) {
   const files = prep(diff).filter((f) => f.kind !== "lockfile" && f.kind !== "generated" && f.kind !== "asset" && !f.file.binary);
   const { wasAdded, wasRemoved } = moved(files);
   const out = [];
@@ -1481,10 +1609,15 @@ function detectCheats(diff) {
   }
   const seen = /* @__PURE__ */ new Set();
   const perRule = /* @__PURE__ */ new Map();
+  const toCheat = (s) => s >= 3 ? "high" : s === 2 ? "medium" : "low";
   const findings = out.filter((f) => {
-    const key = `${f.id}|${f.path}|${f.line ?? ""}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
+    if (config.ignored(f.path)) return false;
+    const s = config.severity(f.id);
+    if (s === null) return false;
+    if (s) f.severity = toCheat(s);
+    const key2 = `${f.id}|${f.path}|${f.line ?? ""}`;
+    if (seen.has(key2)) return false;
+    seen.add(key2);
     const k = `${f.id}|${f.path}`;
     const n = (perRule.get(k) ?? 0) + 1;
     perRule.set(k, n);
@@ -1513,9 +1646,9 @@ function detectCheats(diff) {
 
 // src/node/seatbelt.ts
 import { execFileSync as execFileSync3 } from "child_process";
-import { existsSync, mkdirSync, readFileSync as readFileSync2, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "fs";
 import { homedir } from "os";
-import { dirname, isAbsolute, join as join2, resolve as resolve2 } from "path";
+import { dirname, isAbsolute as isAbsolute2, join as join3, resolve as resolve2 } from "path";
 
 // src/core/seatbelt.ts
 var RM_TARGET = String.raw`(\/|\/\*|~|~\/|~\/\*|\$HOME|\$\{HOME\}|\*|\.|\.\/|\.\/\*|\.\.|\.\.\/|\.git|\.git\/|[A-Za-z]:\\?|C:\\Windows\S*|\/(etc|usr|var|bin|boot|home|Users|System)\S*)`;
@@ -1592,12 +1725,14 @@ var NODE_BUILTINS = new Set(
 );
 
 // src/node/git.ts
+import { readFileSync, writeFileSync } from "fs";
+import { isAbsolute, join } from "path";
 import { execFileSync } from "child_process";
 
 // src/node/ship.ts
 import { execFileSync as execFileSync2 } from "child_process";
-import { readdirSync, readFileSync, statSync } from "fs";
-import { basename, join, relative, resolve, sep } from "path";
+import { readdirSync, readFileSync as readFileSync2, statSync } from "fs";
+import { basename, join as join2, relative, resolve, sep } from "path";
 
 // src/core/ship/project.ts
 var MAX_READ_BYTES = 400 * 1024;
@@ -1612,8 +1747,76 @@ function formatCheatMarkdown(r) {
   return out.join("\n") + "\n";
 }
 
+// src/core/interdiff.ts
+var key = (l) => `${l.type === "add" ? "+" : "-"}${l.text.trim().replace(/\s+/g, " ")}`;
+function counts(f) {
+  const m = /* @__PURE__ */ new Map();
+  for (const h of f.hunks) for (const l of h.lines) if (l.type !== "ctx") m.set(key(l), (m.get(key(l)) ?? 0) + 1);
+  return m;
+}
+function formatDiff(files) {
+  const out = [];
+  for (const f of files) {
+    out.push(`diff --git a/${f.oldPath} b/${f.newPath}`);
+    if (f.status === "added") out.push("new file mode 100644");
+    if (f.status === "deleted") out.push("deleted file mode 100644");
+    if (f.status === "renamed") out.push(`rename from ${f.oldPath}`, `rename to ${f.newPath}`);
+    if (f.binary) {
+      out.push(`Binary files a/${f.oldPath} and b/${f.newPath} differ`);
+      continue;
+    }
+    if (!f.hunks.length) continue;
+    out.push(`--- ${f.status === "added" ? "/dev/null" : `a/${f.oldPath}`}`, `+++ ${f.status === "deleted" ? "/dev/null" : `b/${f.newPath}`}`);
+    for (const h of f.hunks) {
+      const oldCount = h.lines.filter((l) => l.type !== "add").length;
+      const newCount = h.lines.filter((l) => l.type !== "del").length;
+      out.push(`@@ -${h.oldStart},${oldCount} +${h.newStart},${newCount} @@${h.section ? ` ${h.section}` : ""}`);
+      for (const l of h.lines) out.push(`${l.type === "add" ? "+" : l.type === "del" ? "-" : " "}${l.text}`);
+    }
+  }
+  return out.length ? out.join("\n") + "\n" : "";
+}
+function sinceReview(reviewedDiff, currentDiff) {
+  const before = typeof reviewedDiff === "string" ? parseDiff(reviewedDiff) : reviewedDiff;
+  const now = typeof currentDiff === "string" ? parseDiff(currentDiff) : currentDiff;
+  const old = new Map(before.map((f) => [f.path, f]));
+  const kept = [];
+  const files = [];
+  const unchanged = [];
+  for (const f of now) {
+    const prev = old.get(f.path) ?? old.get(f.oldPath);
+    old.delete(f.path);
+    old.delete(f.oldPath);
+    if (!prev) {
+      kept.push(f);
+      files.push({ path: f.path, status: "new" });
+      continue;
+    }
+    const seen = counts(prev);
+    const isNew = (l) => {
+      if (l.type === "ctx") return false;
+      const n = seen.get(key(l)) ?? 0;
+      if (n > 0) {
+        seen.set(key(l), n - 1);
+        return false;
+      }
+      return true;
+    };
+    const hunks = f.hunks.filter((h) => h.lines.map(isNew).some(Boolean));
+    const undone = [...seen.values()].some((n) => n > 0);
+    if (!hunks.length && !undone && f.binary === prev.binary) {
+      unchanged.push(f.path);
+      continue;
+    }
+    const lines = hunks.flatMap((h) => h.lines);
+    kept.push({ ...f, hunks, additions: lines.filter((l) => l.type === "add").length, deletions: lines.filter((l) => l.type === "del").length });
+    files.push({ path: f.path, status: "changed" });
+  }
+  return { diff: formatDiff(kept), files, dropped: [...new Set([...old.values()].map((f) => f.path))], unchanged };
+}
+
 // src/node/action.ts
-var VERSION = true ? "1.3.0" : "0.0.0-dev";
+var VERSION = true ? "1.4.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name, fallback = "") => (process.env[`INPUT_${name.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name, fallback) => {
@@ -1644,6 +1847,37 @@ async function api(path, token, init = {}) {
     }
   });
 }
+async function getConfig(repo, baseSha, token) {
+  const res = await api(`/repos/${repo}/contents/${CONFIG_FILE}?ref=${baseSha}`, token, { accept: "application/vnd.github.raw+json" });
+  if (!res.ok) return NO_CONFIG;
+  const c = loadConfig(await res.text());
+  for (const e of c.errors) command("warning", e, { file: CONFIG_FILE });
+  return c;
+}
+async function sinceLastReview(repo, pr, diff, config, token) {
+  const res = await api(`/repos/${repo}/pulls/${pr.number}/reviews?per_page=100`, token);
+  if (!res.ok) return "";
+  const reviews = await res.json();
+  const last = reviews.filter((r2) => r2.commit_id && r2.state !== "PENDING" && r2.user?.type !== "Bot").pop();
+  if (!last?.commit_id || last.commit_id === pr.head.sha) return "";
+  const old = await api(`/repos/${repo}/compare/${pr.base.sha}...${last.commit_id}`, token, { accept: "application/vnd.github.v3.diff" });
+  if (!old.ok) return "";
+  const s = sinceReview(await old.text(), diff);
+  const who = last.user?.login ? `${last.user.login}\u2019s` : "the last";
+  if (!s.files.length && !s.dropped.length) return `### Since ${who} review
+
+Nothing new since \`${last.commit_id.slice(0, 7)}\`: the changes are as they were reviewed (a rebase or merge doesn\u2019t count).
+`;
+  const r = analyze(s.diff, config);
+  const out = [`### Since ${who} review (\`${last.commit_id.slice(0, 7)}\`)`, "", `${s.files.length} file${s.files.length === 1 ? "" : "s"} changed since then, ${s.unchanged.length} unchanged. Start here:`, ""];
+  for (const f of r.files.slice(0, 12)) {
+    const status = s.files.find((x) => x.path === f.file.path)?.status === "new" ? "new file" : `+${f.file.additions} \u2212${f.file.deletions}`;
+    out.push(`- **${LEVEL_LABEL[f.level]}** \`${f.file.path}\` (${status})${f.findings[0] ? `: ${f.findings[0].title}` : ""}`);
+  }
+  if (r.files.length > 12) out.push(`- \u2026and ${r.files.length - 12} more`);
+  if (s.dropped.length) out.push("", `No longer in this pull request: ${s.dropped.map((p) => `\`${p}\``).join(", ")}`);
+  return out.join("\n") + "\n";
+}
 async function getDiff(repo, pr, token) {
   const res = await api(`/repos/${repo}/pulls/${pr.number}`, token, { accept: "application/vnd.github.v3.diff" });
   if (res.ok) return res.text();
@@ -1671,7 +1905,7 @@ async function upsertComment(repo, num, token, body) {
 async function run() {
   const token = input("token");
   const repo = process.env.GITHUB_REPOSITORY ?? "";
-  const event = JSON.parse(readFileSync3(process.env.GITHUB_EVENT_PATH ?? "", "utf8"));
+  const event = JSON.parse(readFileSync4(process.env.GITHUB_EVENT_PATH ?? "", "utf8"));
   const pr = event.pull_request;
   if (!pr) {
     command("warning", "Review Map only runs on pull_request events. Nothing to do here.");
@@ -1681,13 +1915,15 @@ async function run() {
   const failOn = input("fail-on", "none").toLowerCase();
   if (failOn !== "none" && !["low", "medium", "high", "critical"].includes(failOn)) throw new Error(`fail-on must be none, low, medium, high or critical (got "${failOn}").`);
   const diff = await getDiff(repo, pr, token);
-  const r = analyze(diff);
+  const config = await getConfig(repo, pr.base.sha, token);
+  const r = analyze(diff, config);
+  const sincePart = await sinceLastReview(repo, pr, diff, config, token).catch(() => "");
   const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
   const isPublic = event.repository?.private === false && server === "https://github.com";
   const [owner, name] = repo.split("/");
-  const cheats = detectCheats(diff);
+  const cheats = detectCheats(diff, config);
   const cheatPart = cheats.findings.some((f) => f.severity !== "low") ? "\n" + formatCheatMarkdown(cheats) : "";
-  const body = cheatPart + formatMarkdown(r, {
+  const body = sincePart + cheatPart + formatMarkdown(r, {
     marker: MARKER,
     blobBase: `${server}/${repo}/blob/${pr.head.sha}/`,
     mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : void 0
@@ -1700,7 +1936,7 @@ async function run() {
     for (const f of inline) command(f.severity === 4 ? "error" : "warning", `${f.why} Check: ${f.check}`, { file: f.path, line: f.line, title: `Review Map: ${f.title}` });
   }
   const sarifPath = input("sarif");
-  if (sarifPath) writeFileSync2(sarifPath, formatSarif(r, VERSION));
+  if (sarifPath) writeFileSync3(sarifPath, formatSarif(r, VERSION));
   if (bool("comment", true)) {
     try {
       const how = await upsertComment(repo, pr.number, token, body);

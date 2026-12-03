@@ -117,6 +117,8 @@ Paste the output of `git diff`, drop a `.patch` file, or paste a public GitHub P
 - **Noise skipped.** Lockfiles, generated files, renames and whitespace-only changes are folded away.
 
 Link straight to a public PR with `https://yuvraj-ships.github.io/reviewmap/#/pr/OWNER/REPO/NUMBER`.
+For PR links it also reads the repo's [`.reviewmap.json`](#your-own-settings-reviewmapjson), and if someone already reviewed the PR,
+it offers to show only what changed since that review.
 
 ### GitHub Action
 
@@ -152,6 +154,11 @@ Outputs: `level`, `minutes`, `files-to-review`, `flags`.
 
 Pull requests from forks get a read-only token, so there's no comment for those. The report is still in the job summary.
 
+**Since the last review.** Once someone has reviewed the pull request, the comment starts with what changed after that review,
+file by file. It compares the reviewed changes with the current ones, so a rebase or a merge from main doesn't show up as new work.
+
+The Action reads `.reviewmap.json` from the base branch, not from the pull request, so a pull request can't loosen its own checks.
+
 ### Command line
 
 ```bash
@@ -163,6 +170,9 @@ npx reviewmap --pr https://github.com/owner/repo/pull/123
 npx reviewmap ship               # launch check for the whole project
 npx reviewmap cheat              # did the AI cheat?
 npx reviewmap seatbelt --install # seatbelt for Claude Code
+npx reviewmap --mark             # review, then remember this commit as reviewed
+npx reviewmap --since last       # only what changed since you ran --mark
+npx reviewmap --since abc1234    # only what changed since that commit
 ```
 
 `--format markdown|json|sarif` changes the output. `--fail-on high` exits with code 1 when the change reaches that level,
@@ -188,12 +198,44 @@ For Cursor, VS Code and other clients, add this to their MCP config:
 { "mcpServers": { "reviewmap": { "command": "npx", "args": ["-y", "reviewmap", "mcp"] } } }
 ```
 
-Tools: `review_changes` (the current repo, like the CLI), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `check_my_work` (did I cheat?) and `list_rules`.
+Tools: `review_changes` (the current repo, like the CLI, with an optional `since` commit), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `check_my_work` (did I cheat?) and `list_rules`.
 
 ### Browser extension
 
 Adds a **Review map** button to GitHub pull requests. It needs no permissions and only reads the page URL.
 See [extension/](extension/) to load it in Chrome, Edge or Firefox.
+
+## Your own settings: .reviewmap.json
+
+Put a `.reviewmap.json` in the root of your repo. Every part is optional.
+
+```json
+{
+  "ignore": ["docs/**", "*.snap", "vendor/"],
+  "rules": { "todo-added": "off", "new-dependency": "high", "placeholder": "off" },
+  "watch": { "src/billing/**": "critical", "db/migrations/**": "high" },
+  "custom": [
+    {
+      "id": "no-direct-db",
+      "title": "Talks to the database directly",
+      "why": "Routes should go through the repository layer so permissions are checked.",
+      "pattern": "db\\.query\\(",
+      "paths": ["src/routes/**"],
+      "severity": "high"
+    }
+  ]
+}
+```
+
+| Setting | What it does |
+| --- | --- |
+| `ignore` | Paths to skip everywhere. Patterns work like `.gitignore`. |
+| `rules` | Turn a check `off`, or set it to `low`, `medium`, `high` or `critical`. Works for review checks, "Did the AI cheat?" and the launch check. |
+| `watch` | Paths your team cares about. Any change there is rated at least this level. |
+| `custom` | Your own checks: a regular expression tested on each added line (`"on": "del"` for removed lines), optionally only in some `paths`. |
+
+Rule ids are in [`src/core/rules.ts`](src/core/rules.ts) and [`src/core/cheat.ts`](src/core/cheat.ts), and every finding shows its id in `--format json`. Mistakes in the file are
+reported as warnings and the rest still applies. The CLI, MCP server, Action and web app all read it.
 
 ## What it checks
 
@@ -234,8 +276,8 @@ npm run build:node   # CLI to lib/, Action to action/
 
 ## Next
 
-- [ ] Custom rules and weights per repo (`.reviewmap.json`)
-- [ ] "What changed since my last review"
+- [x] Custom rules and weights per repo (`.reviewmap.json`)
+- [x] "What changed since my last review"
 - [ ] Share a report by link, with nothing uploaded
 - [ ] More rule packs for specific languages and frameworks
 

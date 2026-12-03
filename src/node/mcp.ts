@@ -6,7 +6,11 @@ import { createInterface } from 'node:readline';
 import { analyze } from '../core/analyze.js';
 import { RULES } from '../core/rules.js';
 import { formatMarkdown } from './format.js';
-import { changes } from './git.js';
+import { changes, patchAt, repoRoot } from './git.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../core/config.js';
+import { sinceReview } from '../core/interdiff.js';
 import { runShip } from '../core/ship/index.js';
 import { collectProject, formatShipForAgent } from './ship.js';
 import { cheatPrompt, detectCheats } from '../core/cheat.js';
@@ -37,6 +41,7 @@ const TOOLS = [
         path: { type: 'string', description: 'Repository folder. Defaults to the folder the server was started in.' },
         base: { type: 'string', description: 'Branch, tag or commit to compare with. Defaults to the default branch.' },
         staged: { type: 'boolean', description: 'Only review staged changes.' },
+        since: { type: 'string', description: 'Only what changed since this commit was reviewed (compares the patches, so rebases are fine).' },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -90,8 +95,13 @@ function text(s: string, isError = false) {
   return { content: [{ type: 'text', text: s }], isError };
 }
 
-function review(diff: string, label: string) {
-  const r = analyze(diff);
+function configAt(dir: string): LoadedConfig {
+  const file = join(repoRoot(dir), CONFIG_FILE);
+  return existsSync(file) ? loadConfig(readFileSync(file, 'utf8')) : NO_CONFIG;
+}
+
+function review(diff: string, label: string, config: LoadedConfig = NO_CONFIG) {
+  const r = analyze(diff, config);
   if (!r.files.length) return text(`No changes found (${label}).`);
   return text(`Reviewed ${label}.\n\n` + formatMarkdown(r, { detail: true }));
 }
@@ -105,7 +115,14 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
           base: typeof args.base === 'string' && args.base ? args.base : undefined,
           staged: args.staged === true,
         });
-        return review(c.diff, c.label);
+        const root = typeof args.path === 'string' && args.path ? args.path : cwd;
+        const config = configAt(root);
+        if (typeof args.since === 'string' && args.since) {
+          const s = sinceReview(patchAt(root, args.since, typeof args.base === 'string' && args.base ? args.base : undefined), c.diff);
+          if (!s.files.length) return text(`Nothing changed since ${args.since}: the changes are as they were then.`);
+          return review(s.diff, `changes since ${args.since} (${s.files.length} files changed, ${s.unchanged.length} unchanged)`, config);
+        }
+        return review(c.diff, c.label, config);
       }
       case 'review_diff':
         if (typeof args.diff !== 'string') return text('Pass the diff text as "diff".', true);
@@ -114,7 +131,7 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
         return text(formatShipForAgent(runShip(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
       case 'check_my_work': {
         const c = changes({ cwd: typeof args.path === 'string' && args.path ? args.path : cwd, base: typeof args.base === 'string' && args.base ? args.base : 'HEAD' });
-        const r = detectCheats(c.diff);
+        const r = detectCheats(c.diff, configAt(typeof args.path === 'string' && args.path ? args.path : cwd));
         if (!r.findings.length) return text(`No shortcuts found in ${c.label}. ${r.honest.join(' ')}`);
         return text(`${r.headline} (${c.label})
 

@@ -11,6 +11,8 @@ import { LEVEL_LABEL, SITE, atLeast, reviewOrder, verdict } from '../core/summar
 import { formatMarkdown, formatSarif } from './format.js';
 import { detectCheats } from '../core/cheat.js';
 import { formatCheatMarkdown } from './seatbelt.js';
+import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../core/config.js';
+import { sinceReview } from '../core/interdiff.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -50,6 +52,38 @@ async function api(path: string, token: string, init: RequestInit & { accept?: s
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
     },
   });
+}
+
+/** .reviewmap.json as it is on the base branch, so a pull request can't loosen its own checks. */
+async function getConfig(repo: string, baseSha: string, token: string): Promise<LoadedConfig> {
+  const res = await api(`/repos/${repo}/contents/${CONFIG_FILE}?ref=${baseSha}`, token, { accept: 'application/vnd.github.raw+json' });
+  if (!res.ok) return NO_CONFIG;
+  const c = loadConfig(await res.text());
+  for (const e of c.errors) command('warning', e, { file: CONFIG_FILE });
+  return c;
+}
+
+/** What changed since the latest human review: compare the reviewed patch with the current one. */
+async function sinceLastReview(repo: string, pr: NonNullable<PullEvent['pull_request']>, diff: string, config: LoadedConfig, token: string): Promise<string> {
+  const res = await api(`/repos/${repo}/pulls/${pr.number}/reviews?per_page=100`, token);
+  if (!res.ok) return '';
+  const reviews = (await res.json()) as { commit_id?: string; state?: string; submitted_at?: string; user?: { login?: string; type?: string } }[];
+  const last = reviews.filter((r) => r.commit_id && r.state !== 'PENDING' && r.user?.type !== 'Bot').pop();
+  if (!last?.commit_id || last.commit_id === pr.head.sha) return '';
+  const old = await api(`/repos/${repo}/compare/${pr.base.sha}...${last.commit_id}`, token, { accept: 'application/vnd.github.v3.diff' });
+  if (!old.ok) return '';
+  const s = sinceReview(await old.text(), diff);
+  const who = last.user?.login ? `${last.user.login}’s` : 'the last';
+  if (!s.files.length && !s.dropped.length) return `### Since ${who} review\n\nNothing new since \`${last.commit_id.slice(0, 7)}\`: the changes are as they were reviewed (a rebase or merge doesn’t count).\n`;
+  const r = analyze(s.diff, config);
+  const out = [`### Since ${who} review (\`${last.commit_id.slice(0, 7)}\`)`, '', `${s.files.length} file${s.files.length === 1 ? '' : 's'} changed since then, ${s.unchanged.length} unchanged. Start here:`, ''];
+  for (const f of r.files.slice(0, 12)) {
+    const status = s.files.find((x) => x.path === f.file.path)?.status === 'new' ? 'new file' : `+${f.file.additions} −${f.file.deletions}`;
+    out.push(`- **${LEVEL_LABEL[f.level]}** \`${f.file.path}\` (${status})${f.findings[0] ? `: ${f.findings[0].title}` : ''}`);
+  }
+  if (r.files.length > 12) out.push(`- …and ${r.files.length - 12} more`);
+  if (s.dropped.length) out.push('', `No longer in this pull request: ${s.dropped.map((p) => `\`${p}\``).join(', ')}`);
+  return out.join('\n') + '\n';
 }
 
 async function getDiff(repo: string, pr: NonNullable<PullEvent['pull_request']>, token: string): Promise<string> {
@@ -98,13 +132,15 @@ async function run(): Promise<void> {
   if (failOn !== 'none' && !['low', 'medium', 'high', 'critical'].includes(failOn)) throw new Error(`fail-on must be none, low, medium, high or critical (got "${failOn}").`);
 
   const diff = await getDiff(repo, pr, token);
-  const r = analyze(diff);
+  const config = await getConfig(repo, pr.base.sha, token);
+  const r = analyze(diff, config);
+  const sincePart = await sinceLastReview(repo, pr, diff, config, token).catch(() => '');
   const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
   const isPublic = event.repository?.private === false && server === 'https://github.com';
   const [owner, name] = repo.split('/');
-  const cheats = detectCheats(diff);
+  const cheats = detectCheats(diff, config);
   const cheatPart = cheats.findings.some((f) => f.severity !== 'low') ? '\n' + formatCheatMarkdown(cheats) : '';
-  const body = cheatPart + formatMarkdown(r, {
+  const body = sincePart + cheatPart + formatMarkdown(r, {
     marker: MARKER,
     blobBase: `${server}/${repo}/blob/${pr.head.sha}/`,
     mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : undefined,

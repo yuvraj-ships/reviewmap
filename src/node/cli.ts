@@ -1,10 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { analyze } from '../core/analyze.js';
+import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../core/config.js';
+import { sinceReview } from '../core/interdiff.js';
 import type { Level } from '../core/types.js';
 import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
-import { changes, fetchPullRequest, type Changes } from './git.js';
+import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoot, type Changes } from './git.js';
 import { serve } from './mcp.js';
 import { allFixesPrompt, checkRegistries, runShip, type ShipSeverity } from '../core/ship/index.js';
 import { collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
@@ -25,6 +28,9 @@ Usage
   reviewmap changes.diff       read a diff or .patch file
   git show | reviewmap -       read a diff from stdin
   reviewmap --pr <url>         a GitHub pull request (set GITHUB_TOKEN for private repos)
+  reviewmap --mark             review as usual, then remember this commit as reviewed
+  reviewmap --since last       only what changed since you ran --mark (rebases are fine)
+  reviewmap --since <commit>   only what changed since that commit's version of the branch
   reviewmap ship [folder]      launch check: is this app safe to put online?
   reviewmap cheat              did the AI cheat? (skipped tests, weakened checks, loosened CI)
   reviewmap seatbelt --install stop Claude Code from running dangerous commands or cheating
@@ -40,6 +46,7 @@ Options
   -v, --version
 
 Pre-push hook:  npx reviewmap --fail-on critical
+Settings:       .reviewmap.json in the repo root (ignore paths, turn rules off, watch paths, your own rules)
 
 Launch check options (reviewmap ship)
   -f, --format <name>    text (default), markdown, json, or prompt (one prompt to fix
@@ -70,6 +77,15 @@ function readStdin(): string {
   return readFileSync(0, 'utf8');
 }
 
+/** .reviewmap.json from the repository root, if there is one. Problems are printed, not fatal. */
+function readConfig(cwd: string): LoadedConfig {
+  const file = join(repoRoot(cwd), CONFIG_FILE);
+  if (!existsSync(file)) return NO_CONFIG;
+  const c = loadConfig(readFileSync(file, 'utf8'));
+  for (const e of c.errors) process.stderr.write(`reviewmap: ${e}\n`);
+  return c;
+}
+
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'mcp') {
     serve(VERSION);
@@ -88,6 +104,8 @@ async function main(argv: string[]): Promise<number> {
       base: { type: 'string', short: 'b' },
       staged: { type: 'boolean', short: 's' },
       pr: { type: 'string' },
+      since: { type: 'string' },
+      mark: { type: 'boolean' },
       all: { type: 'boolean', short: 'a' },
       color: { type: 'boolean' },
       'no-color': { type: 'boolean' },
@@ -117,8 +135,23 @@ async function main(argv: string[]): Promise<number> {
   else if (file) input = { diff: readFileSync(file, 'utf8'), label: file };
   else input = changes({ cwd: process.cwd(), base: values.base, staged: values.staged });
 
-  const r = analyze(input.diff);
+  const config = readConfig(process.cwd());
+  let diff = input.diff;
+  let label = input.label;
+  if (values.since) {
+    if (values.pr || file) throw new UsageError('--since works on the local repository, not with --pr or a diff file.');
+    const ref = values.since === 'last' ? lastReviewed(process.cwd()) : values.since;
+    if (!ref) throw new UsageError('No review marked on this branch yet. Run reviewmap --mark after you review, then --since last next time.');
+    const s = sinceReview(patchAt(process.cwd(), ref, values.base), input.diff);
+    diff = s.diff;
+    label = `since your review at ${ref.slice(0, 7)} · ${s.files.length} file${s.files.length === 1 ? '' : 's'} changed, ${s.unchanged.length} unchanged${s.dropped.length ? `, ${s.dropped.length} dropped` : ''}`;
+  }
+  const r = analyze(diff, config);
   const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+  if (values.since && !r.files.length && format === 'text') {
+    process.stdout.write(`Nothing new ${label.replace(/ · .*/, '')}. Everything is as you reviewed it.\n`);
+    return 0;
+  }
 
   switch (format) {
     case 'markdown':
@@ -131,7 +164,11 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(formatSarif(r, VERSION));
       break;
     default:
-      process.stdout.write(formatText(r, { color, all: values.all, label: input.label }));
+      process.stdout.write(formatText(r, { color, all: values.all, label }));
+  }
+  if (values.mark) {
+    const sha = markReviewed(process.cwd());
+    if (format === 'text') process.stdout.write(`\nMarked ${sha.slice(0, 7)} as reviewed. Next time, run reviewmap --since last to see only what changed.\n`);
   }
 
   if (failOn && r.files.length && atLeast(r, failOn)) {
@@ -219,7 +256,7 @@ async function cheat(argv: string[]): Promise<number> {
   else if (file) input = { diff: readFileSync(file, 'utf8'), label: file };
   else input = changes({ cwd: process.cwd(), base: values.base, staged: values.staged });
 
-  const r = detectCheats(input.diff);
+  const r = detectCheats(input.diff, readConfig(process.cwd()));
   const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
   if (format === 'json') process.stdout.write(JSON.stringify(r, null, 2) + '\n');
   else if (format === 'markdown') process.stdout.write(formatCheatMarkdown(r));
