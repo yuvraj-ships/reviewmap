@@ -86,9 +86,9 @@ export function collectProject(dirArg: string): Project {
 // ----------------------------------------------------------------------------- output
 
 const ESC = '\u001b[';
-const paint = (on: boolean, code: string) => (s: string) => (on ? `${ESC}${code}m${s}${ESC}0m` : s);
+export const paint = (on: boolean, code: string) => (s: string) => (on ? `${ESC}${code}m${s}${ESC}0m` : s);
 
-function wrap(text: string, width: number, indent: string): string {
+export function wrap(text: string, width: number, indent: string): string {
   const words = text.split(/\s+/);
   const lines: string[] = [];
   let cur = '';

@@ -14,10 +14,14 @@ import { vibeApp } from './samples/vibeapp.js';
 import { renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
 import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
 import { SITE } from './core/summary.js';
+import { detectCheats, type CheatReport } from './core/cheat.js';
+import { cheatSample, CHEAT_SAMPLE_TITLE } from './samples/cheat.js';
+import { renderCheatHome, renderCheatReport, type CheatDeps } from './ui/cheat.js';
 
 // ---------------------------------------------------------------------------- state
 
 let report: Report | undefined;
+let reportDiff = '';
 let sourceLabel = '';
 let selected: string | undefined;
 let view: 'files' | 'checklist' = 'files';
@@ -72,6 +76,7 @@ function load(text: string, label: string) {
     return false;
   }
   report = r;
+  reportDiff = text;
   sourceLabel = label;
   reviewed.clear();
   checked.clear();
@@ -225,6 +230,13 @@ function renderHome() {
           h('span', { className: 'ship-callout-title' }, 'Is your app safe to put online?'),
           h('span', { className: 'muted small' }, 'Drop your project folder and find leaked keys, open databases and unprotected routes, with a prompt to fix each one.'),
         ),
+        h(
+          'a',
+          { className: 'ship-callout', href: '#/cheat' },
+          h('span', { className: 'label' }, 'New · For coding agents'),
+          h('span', { className: 'ship-callout-title' }, 'Did the AI cheat?'),
+          h('span', { className: 'muted small' }, 'Catch skipped tests, weakened checks and silenced errors in what your agent changed, and put a seatbelt on it.'),
+        ),
       ),
       h(
         'div',
@@ -355,6 +367,7 @@ function renderReport() {
         h('div', { className: 'summary-main' }, levelChip(r.level), h('div', {}, h('h1', { className: 'verdict' }, verdict), h('p', { className: 'muted small mono' }, `${sourceLabel} · ${r.totals.files} files · +${r.totals.additions} −${r.totals.deletions} · about ${r.minutes} min to review${skipped.length ? ` · ${skipped.length} skipped (${r.totals.skippedLines} lines)` : ''}`))),
         h('div', { className: 'summary-actions' }, copyBtn, newBtn),
       ),
+      cheatBanner(),
       r.prFindings.length ? h('ul', { className: 'pr-flags' }, r.prFindings.map((f) => h('li', {}, sevChip(f.severity), h('b', {}, f.title), h('span', { className: 'muted' }, ` ${f.why}`)))) : null,
       h(
         'div',
@@ -375,6 +388,24 @@ function renderReport() {
     ),
   );
   requestAnimationFrame(() => renderMap(map, r, true));
+}
+
+/** A link to "Did the AI cheat?" when this diff has shortcuts in it. */
+function cheatBanner(): HTMLElement | null {
+  const c = detectCheats(reportDiff);
+  if (c.verdict === 'clean') return null;
+  const a = h(
+    'a',
+    { className: `cheat-banner cheat-${c.verdict}`, href: '#/cheat/report' },
+    h('b', {}, 'Did the AI cheat? '),
+    h('span', {}, c.headline),
+    h('span', { className: 'cheat-banner-go' }, 'See what it did →'),
+  );
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    checkCheat(reportDiff, sourceLabel);
+  });
+  return a;
 }
 
 function filePanel(r: Report): HTMLElement {
@@ -520,11 +551,69 @@ function renderShip() {
   renderShipReport(app, shipReport, { ...shipDeps, shareUrl: shipShareUrl, again: () => (location.hash = '#/ship') });
 }
 
+// ---------------------------------------------------------------------------- did the AI cheat?
+
+let cheatReport: CheatReport | undefined;
+let cheatLabel = '';
+let cheatShareUrl: string | undefined;
+
+const cheatDeps: CheatDeps = {
+  copy,
+  onDiff: (text, label) => void checkCheat(text, label),
+  onPR: (url) => {
+    const m = PR_URL.exec(url.trim());
+    if (!m) return toast('Use a link like https://github.com/owner/repo/pull/123', true);
+    location.hash = `#/cheat/pr/${m[1]}/${m[2]}/${m[3]}`;
+  },
+  onExample: () => (location.hash = '#/cheat/example'),
+};
+
+function checkCheat(diffText: string, label: string, shareUrl?: string) {
+  if (!/^(diff --git|---\s|\+\+\+\s|@@\s)/m.test(diffText)) {
+    toast('That doesn’t look like a diff. Paste the output of git diff, or a .patch file.', true);
+    return;
+  }
+  cheatReport = detectCheats(diffText);
+  cheatLabel = label;
+  cheatShareUrl = shareUrl;
+  if (location.hash !== '#/cheat/report') history.pushState(null, '', '#/cheat/report');
+  renderCheat();
+  scrollTo({ top: 0 });
+}
+
+function renderCheat() {
+  if (!cheatReport) return renderCheatHome(app, cheatDeps);
+  renderCheatReport(app, cheatReport, cheatLabel, { ...cheatDeps, shareUrl: cheatShareUrl, again: () => (location.hash = '#/cheat') });
+}
+
+async function cheatPR(owner: string, repo: string, num: string) {
+  renderCheatHome(app, cheatDeps, 'Loading…');
+  try {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls/${num}`, { headers: { Accept: 'application/vnd.github.v3.diff' } });
+    if (res.status === 404) throw new Error('Not found. Only public repositories work with links; for private ones, paste the diff.');
+    if (res.status === 403 || res.status === 429) throw new Error('GitHub’s rate limit was hit (60 requests an hour without signing in). Paste the diff instead, or try later.');
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
+    checkCheat(await res.text(), `${owner}/${repo}#${num}`, `${SITE}#/cheat/pr/${owner}/${repo}/${num}`);
+  } catch (err) {
+    toast(err instanceof Error ? err.message : 'Couldn’t load that pull request.', true);
+    history.replaceState(null, '', '#/cheat');
+    renderCheatHome(app, cheatDeps);
+  }
+}
+
 // ---------------------------------------------------------------------------- routing & keys
 
 function route() {
   const hash = location.hash;
   document.body.classList.toggle('ship-mode', hash.startsWith('#/ship'));
+  document.body.classList.toggle('cheat-mode', hash.startsWith('#/cheat'));
+  if (hash.startsWith('#/cheat')) {
+    const pr = /^#\/cheat\/pr\/([\w.-]+)\/([\w.-]+)\/(\d+)$/.exec(hash);
+    if (pr) return void cheatPR(pr[1]!, pr[2]!, pr[3]!);
+    if (hash === '#/cheat/example') return checkCheat(cheatSample, CHEAT_SAMPLE_TITLE, `${SITE}#/cheat/example`);
+    if (hash === '#/cheat/report' && cheatReport) return renderCheat();
+    return renderCheatHome(app, cheatDeps);
+  }
   if (hash.startsWith('#/ship')) {
     const gh = /^#\/ship\/gh\/([\w.-]+)\/([\w.-]+)$/.exec(hash);
     if (gh) return void checkProject(fromGitHub(`https://github.com/${gh[1]}/${gh[2]}`, shipBusy), `${SITE}${hash}`);
@@ -583,7 +672,8 @@ addEventListener('drop', (e) => {
     return;
   }
   const f = e.dataTransfer?.files?.[0];
-  if (f) void loadFile(f);
+  if (f && location.hash.startsWith('#/cheat')) void f.text().then((t) => checkCheat(t, f.name));
+  else if (f) void loadFile(f);
 });
 
 route();

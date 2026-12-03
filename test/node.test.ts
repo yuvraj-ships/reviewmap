@@ -61,7 +61,7 @@ describe('MCP server', () => {
     expect(init.result.protocolVersion).toBe('2025-06-18');
     expect(init.result.capabilities.tools).toBeDefined();
     expect(call('notifications/initialized', undefined, true)).toBeUndefined();
-    expect(call('tools/list')!.result.tools.map((t: { name: string }) => t.name)).toEqual(['review_changes', 'review_diff', 'check_launch', 'list_rules']);
+    expect(call('tools/list')!.result.tools.map((t: { name: string }) => t.name)).toEqual(['review_changes', 'review_diff', 'check_launch', 'check_my_work', 'list_rules']);
   });
   it('reviews a diff', () => {
     const res = call('tools/call', { name: 'review_diff', arguments: { diff: SAMPLES[0]!.diff } })!;

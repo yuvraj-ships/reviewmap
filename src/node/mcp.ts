@@ -9,6 +9,7 @@ import { formatMarkdown } from './format.js';
 import { changes } from './git.js';
 import { runShip } from '../core/ship/index.js';
 import { collectProject, formatShipForAgent } from './ship.js';
+import { cheatPrompt, detectCheats } from '../core/cheat.js';
 
 interface Request {
   jsonrpc: '2.0';
@@ -21,6 +22,7 @@ const INSTRUCTIONS =
   'Review Map ranks code changes by how carefully a person should review them, with plain reasons (removed auth checks, ' +
   'destructive migrations, disabled tests, secrets, swallowed errors and more). It is rule-based and fast. ' +
   'Call review_changes after you finish editing and before you hand work back. Fix what you can, and tell the user about the rest. ' +
+  'Before you say a task is done, call check_my_work: it catches shortcuts like skipped tests, weakened assertions, silenced type errors and loosened CI, which the user will see as cheating. ' +
   'Before an app goes live (or when the user asks if it is safe), call check_launch: it finds leaked keys, open databases, unprotected API routes and unverified webhooks, with exact fix instructions.';
 
 const TOOLS = [
@@ -62,6 +64,20 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: 'check_my_work',
+    title: 'Did I cheat?',
+    description:
+      'Check your own uncommitted changes (or a branch) for shortcuts that make work look done without doing it: skipped or deleted tests, removed or weakened assertions, expected values edited to match the code, code that behaves differently under test, hard-coded answers, placeholders, @ts-ignore and eslint-disable, strict mode off, CI steps removed or set to ignore failures. Call it before you report a task as done, and undo anything it finds.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Repository folder. Defaults to the folder the server was started in.' },
+        base: { type: 'string', description: 'Compare with this branch, tag or commit. Defaults to HEAD (only uncommitted changes).' },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: 'list_rules',
     title: 'List rules',
     description: 'List every check Review Map runs, with its severity and why it matters.',
@@ -96,6 +112,16 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
         return review(args.diff, 'the diff');
       case 'check_launch':
         return text(formatShipForAgent(runShip(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
+      case 'check_my_work': {
+        const c = changes({ cwd: typeof args.path === 'string' && args.path ? args.path : cwd, base: typeof args.base === 'string' && args.base ? args.base : 'HEAD' });
+        const r = detectCheats(c.diff);
+        if (!r.findings.length) return text(`No shortcuts found in ${c.label}. ${r.honest.join(' ')}`);
+        return text(`${r.headline} (${c.label})
+
+${r.findings.map((f) => `- [${f.severity}] ${f.title} at ${f.path}${f.line ? ':' + f.line : ''}: ${f.ask}`).join('\n')}
+
+Undo these and fix the real problem. If one is truly intended, explain it to the user.`);
+      }
       case 'list_rules':
         return text(RULES.map((r) => `- ${r.id} (${r.category}, severity ${r.severity}): ${r.title}. ${r.why}`).join('\n'));
       default:

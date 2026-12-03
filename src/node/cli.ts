@@ -8,6 +8,9 @@ import { changes, fetchPullRequest, type Changes } from './git.js';
 import { serve } from './mcp.js';
 import { allFixesPrompt, runShip, type ShipSeverity } from '../core/ship/index.js';
 import { collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
+import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
+import { checkCommand } from '../core/seatbelt.js';
+import { formatCheatMarkdown, formatCheatText, installHooks, runHook, settingsPath } from './seatbelt.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -23,6 +26,8 @@ Usage
   git show | reviewmap -       read a diff from stdin
   reviewmap --pr <url>         a GitHub pull request (set GITHUB_TOKEN for private repos)
   reviewmap ship [folder]      launch check: is this app safe to put online?
+  reviewmap cheat              did the AI cheat? (skipped tests, weakened checks, loosened CI)
+  reviewmap seatbelt --install stop Claude Code from running dangerous commands or cheating
   reviewmap mcp                start the MCP server for coding agents
 
 Options
@@ -42,6 +47,19 @@ Launch check options (reviewmap ship)
       --fail-on <level>  exit with code 1 if anything is at this level or above:
                          low, medium, high or critical
   -a, --all              show every problem, not just the first 15
+
+Did the AI cheat? (reviewmap cheat)
+  Takes the same inputs as reviewmap: --base, --staged, a .diff file, - for stdin, --pr <url>
+  -f, --format <name>    text (default), markdown, json, or prompt (a message to send
+                         back to the agent)
+      --fail-on <level>  exit with code 1 at this level or above: low, medium or high
+
+Seatbelt (reviewmap seatbelt)
+      --install          add the hooks to .claude/settings.json in this project
+      --uninstall        remove them
+      --user             use ~/.claude/settings.json instead (every project)
+      --try "<command>"  see whether a shell command would be blocked
+  With hook JSON on stdin it runs as a Claude Code hook.
 `;
 
 const LEVELS: Level[] = ['low', 'medium', 'high', 'critical'];
@@ -57,6 +75,8 @@ async function main(argv: string[]): Promise<number> {
     return -1; // keep running
   }
   if (argv[0] === 'ship') return ship(argv.slice(1));
+  if (argv[0] === 'cheat') return cheat(argv.slice(1));
+  if (argv[0] === 'seatbelt') return seatbelt(argv.slice(1));
 
   const { values, positionals } = parseArgs({
     args: argv,
@@ -156,6 +176,95 @@ function ship(argv: string[]): number {
 
   if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;
   return 0;
+}
+
+const CHEAT_LEVELS: CheatSeverity[] = ['low', 'medium', 'high'];
+
+async function cheat(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      format: { type: 'string', short: 'f', default: 'text' },
+      'fail-on': { type: 'string' },
+      base: { type: 'string', short: 'b' },
+      staged: { type: 'boolean', short: 's' },
+      pr: { type: 'string' },
+      all: { type: 'boolean', short: 'a' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const format = values.format!;
+  if (!['text', 'markdown', 'json', 'prompt'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json or prompt.`);
+  const failOn = values['fail-on'] as CheatSeverity | undefined;
+  if (failOn && !CHEAT_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use low, medium or high.`);
+  const file = positionals[0];
+  let input: Changes;
+  if (values.pr) input = await fetchPullRequest(values.pr);
+  else if (file === '-') input = { diff: readStdin(), label: 'stdin' };
+  else if (file) input = { diff: readFileSync(file, 'utf8'), label: file };
+  else input = changes({ cwd: process.cwd(), base: values.base, staged: values.staged });
+
+  const r = detectCheats(input.diff);
+  const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+  if (format === 'json') process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  else if (format === 'markdown') process.stdout.write(formatCheatMarkdown(r));
+  else if (format === 'prompt') process.stdout.write(cheatPrompt(r) + '\n');
+  else process.stdout.write(formatCheatText(r, { color, label: input.label, all: values.all }));
+  if (failOn && r.findings.some((f) => CHEAT_LEVELS.indexOf(f.severity) >= CHEAT_LEVELS.indexOf(failOn))) return 1;
+  return 0;
+}
+
+function seatbelt(argv: string[]): number {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      install: { type: 'boolean' },
+      uninstall: { type: 'boolean' },
+      user: { type: 'boolean' },
+      try: { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.try !== undefined) {
+    const stop = checkCommand(values.try);
+    process.stdout.write(stop ? `Blocked (${stop.rule}).
+${stop.reason}
+` : 'Allowed.\n');
+    return stop ? 1 : 0;
+  }
+  if (values.install || values.uninstall) {
+    const file = settingsPath(process.cwd(), values.user === true);
+    const result = installHooks(file, values.uninstall === true);
+    const msg = {
+      installed: `Seatbelt on. Hooks added to ${file}.
+Claude Code will now refuse dangerous commands (rm -rf, force push, DROP TABLE, publishing, reading .env...) and will be sent back if it skips tests or weakens checks to finish.
+Restart Claude Code (or run /hooks) to load them. Turn off with: npx reviewmap seatbelt --uninstall${values.user ? ' --user' : ''}
+`,
+      already: `The seatbelt is already in ${file}.
+`,
+      removed: `Seatbelt removed from ${file}.
+`,
+      absent: `No seatbelt hooks found in ${file}.
+`,
+    }[result];
+    process.stdout.write(msg);
+    return 0;
+  }
+  if (values.help || process.stdin.isTTY) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const res = runHook(readStdin());
+  if (res.stderr) process.stderr.write(res.stderr + '\n');
+  if (res.stdout) process.stdout.write(res.stdout);
+  return res.code;
 }
 
 main(process.argv.slice(2)).then(

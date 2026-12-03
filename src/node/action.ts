@@ -9,6 +9,8 @@ import { analyze } from '../core/analyze.js';
 import type { Level } from '../core/types.js';
 import { LEVEL_LABEL, SITE, atLeast, reviewOrder, verdict } from '../core/summary.js';
 import { formatMarkdown, formatSarif } from './format.js';
+import { detectCheats } from '../core/cheat.js';
+import { formatCheatMarkdown } from './seatbelt.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -100,7 +102,9 @@ async function run(): Promise<void> {
   const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
   const isPublic = event.repository?.private === false && server === 'https://github.com';
   const [owner, name] = repo.split('/');
-  const body = formatMarkdown(r, {
+  const cheats = detectCheats(diff);
+  const cheatPart = cheats.findings.some((f) => f.severity !== 'low') ? '\n' + formatCheatMarkdown(cheats) : '';
+  const body = cheatPart + formatMarkdown(r, {
     marker: MARKER,
     blobBase: `${server}/${repo}/blob/${pr.head.sha}/`,
     mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : undefined,

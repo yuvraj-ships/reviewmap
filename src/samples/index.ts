@@ -19,7 +19,7 @@ interface FileSpec {
 }
 
 /** Build a valid git-style unified diff (hunk counts computed automatically). */
-function diff(files: FileSpec[]): string {
+export function diff(files: FileSpec[]): string {
   const out: string[] = [];
   for (const f of files) {
     const status = f.status ?? (f.content ? 'added' : 'modified');

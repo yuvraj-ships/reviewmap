@@ -1376,3 +1376,66 @@ body.dragging.ship-mode .drop-zone,
     animation-duration: 3s;
   }
 }
+
+/* ------------------------------------------------------------ did the AI cheat? */
+.nav .nav-cheat {
+  color: var(--text);
+}
+.cheat-input {
+  margin-top: 28px;
+}
+.cheat-input .paste {
+  min-height: 150px;
+}
+.cheat-answer .score-n {
+  font-size: clamp(3.2rem, 6.5vw, 5.2rem);
+  white-space: nowrap;
+}
+.seatbelt {
+  border-top: 1px solid var(--line);
+}
+.seatbelt .ship-alt {
+  margin: 18px 0 6px;
+}
+.seatbelt .cmd {
+  font-size: 0.95rem;
+  padding: 9px 14px;
+  border-color: var(--accent);
+}
+.seatbelt-note {
+  margin-top: 18px;
+}
+.seatbelt-note code,
+.note .cmd {
+  font: 0.8rem var(--mono);
+}
+.note .cmd {
+  margin-top: 10px;
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.cheat-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-top: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--high);
+  border-radius: 8px;
+  background: var(--panel);
+  text-decoration: none;
+}
+.cheat-banner.cheat-cheated {
+  border-left-color: var(--critical);
+}
+.cheat-banner:hover {
+  border-color: var(--muted);
+}
+.cheat-banner-go {
+  margin-left: auto;
+  font: 0.82rem var(--mono);
+  color: var(--accent);
+}

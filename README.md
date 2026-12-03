@@ -6,9 +6,10 @@ Review Map ranks every change in a pull request by risk and tells you why: a rem
 a migration that drops a column, a test someone switched off, a secret in the code. No AI, no account,
 and your code isn't uploaded anywhere.
 
-It also has a **launch check**: drop your whole project and find out if it's safe to put online.
+It also has a **launch check** (is your app safe to put online?), **Did the AI cheat?** (did your coding agent
+skip tests or weaken checks to finish?) and a **seatbelt** that stops coding agents from running commands you can't take back.
 
-**[Try it in the browser](https://yuvraj-ships.github.io/reviewmap/)** · [Launch check](https://yuvraj-ships.github.io/reviewmap/#/ship) · [Example launch report](https://yuvraj-ships.github.io/reviewmap/#/ship/example)
+**[Try it in the browser](https://yuvraj-ships.github.io/reviewmap/)** · [Launch check](https://yuvraj-ships.github.io/reviewmap/#/ship) · [Did the AI cheat?](https://yuvraj-ships.github.io/reviewmap/#/cheat/example)
 
 [![CI](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml/badge.svg)](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/reviewmap?color=ffd60a)](https://www.npmjs.com/package/reviewmap)
@@ -46,6 +47,49 @@ Three ways to run it:
 It also knows what *looks* scary but is fine, like the Supabase anon key or the Firebase web API key, and tells you
 what it can't see (like the variables in your hosting dashboard) so you can check those by hand.
 To silence a line on purpose, add a comment with `reviewmap-ignore` and a reason on that line or the line above.
+
+## Did the AI cheat?
+
+Coding agents want the tests to go green. Sometimes they get there the wrong way. `npx reviewmap cheat` checks what
+your agent changed for:
+
+- **Tests switched off:** `.skip`, `xit`, `@pytest.mark.skip`, deleted test files, tests excluded in the runner config
+- **Tests that check less:** `toEqual` swapped for `toBeTruthy`, assertions deleted, `expect(true).toBe(true)`
+- **Tests edited to match a bug:** the expected value changed instead of the code
+- **Code that knows it's being tested:** `if (NODE_ENV === 'test')`, or returning the exact value a test checks for
+- **Errors hidden:** `@ts-ignore`, `eslint-disable`, empty `catch` blocks, `any` everywhere
+- **Checks turned off:** `"strict": false`, `ignoreBuildErrors`, lint rules set to off, a lower coverage bar
+- **CI made to pass:** `|| true`, `continue-on-error`, test steps removed, `--no-verify`, hooks deleted
+- **Placeholders:** "simplified for now", "in a real app you would…", not implemented
+
+```bash
+npx reviewmap cheat                    # uncommitted work and this branch
+npx reviewmap cheat --format prompt    # a message to paste back into your agent
+npx reviewmap cheat --fail-on high     # for a pre-commit hook or CI
+```
+
+Or [paste a diff or a PR link in the browser](https://yuvraj-ships.github.io/reviewmap/#/cheat). The GitHub Action adds
+a "Did the AI cheat?" section to its comment when it finds something, and agents can check themselves with the
+MCP tool `check_my_work`. If a finding is intended, add a `reviewmap-ignore` comment on that line or the line above.
+
+## Seatbelt for Claude Code
+
+```bash
+npx reviewmap seatbelt --install
+```
+
+This adds two hooks to `.claude/settings.json` in your project (`--user` for every project):
+
+- **Before every command or file write**, it blocks the few things that can't be undone or that leak secrets:
+  `rm -rf` on the project, home folder or `.git`, force pushes, `git reset --hard`, `git clean`, `--no-verify`,
+  `DROP TABLE` and database resets, `terraform destroy`, `npm publish` and production deploys, `curl | bash`, `sudo`,
+  reading `.env` or SSH keys into the chat, writing a real API key into code, and writing `.env` when it isn't in `.gitignore`.
+  The agent is told why and asked to hand the step to you.
+- **When the agent says it's done**, it runs the cheat check on the uncommitted changes. If the agent skipped a test,
+  weakened an assertion or loosened CI, it is sent back to fix it (once, so it never loops).
+
+Everything else runs as normal. Try a command with `npx reviewmap seatbelt --try "git push -f"`, and remove it with
+`npx reviewmap seatbelt --uninstall`. Installing reviewmap as a dev dependency makes the hooks start faster.
 
 ## Five ways to use it
 
@@ -113,6 +157,8 @@ npx reviewmap --base v1.2.0      # compare with any branch, tag or commit
 git show | npx reviewmap -       # any diff on stdin
 npx reviewmap --pr https://github.com/owner/repo/pull/123
 npx reviewmap ship               # launch check for the whole project
+npx reviewmap cheat              # did the AI cheat?
+npx reviewmap seatbelt --install # seatbelt for Claude Code
 ```
 
 `--format markdown|json|sarif` changes the output. `--fail-on high` exits with code 1 when the change reaches that level,
@@ -138,7 +184,7 @@ For Cursor, VS Code and other clients, add this to their MCP config:
 { "mcpServers": { "reviewmap": { "command": "npx", "args": ["-y", "reviewmap", "mcp"] } } }
 ```
 
-Tools: `review_changes` (the current repo, like the CLI), `review_diff` (any diff text), `check_launch` (the launch check for the whole project) and `list_rules`.
+Tools: `review_changes` (the current repo, like the CLI), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `check_my_work` (did I cheat?) and `list_rules`.
 
 ### Browser extension
 
