@@ -14,6 +14,11 @@ import { collectProject, formatShipMarkdown, formatShipText, shipJson } from './
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
 import { checkInstall, formatCheatMarkdown, formatCheatText, installHooks, runHook, settingsPath } from './seatbelt.js';
+import { describeChanges, suggestTitle } from '../core/describe.js';
+import { planSplit, splitCommands } from '../core/split.js';
+import { checkScope, scopePrompt } from '../core/scope.js';
+import { formatScopeMarkdown, formatScopeText, formatSplitMarkdown, formatSplitText } from './extras.js';
+import { currentBranch, defaultBase, fetchPullInfo } from './git.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -34,6 +39,9 @@ Usage
   reviewmap ship [folder]      launch check: is this app safe to put online?
   reviewmap cheat              did the AI cheat? (skipped tests, weakened checks, loosened CI)
   reviewmap seatbelt --install stop Claude Code from running dangerous commands or cheating
+  reviewmap describe           write a pull request description from the changes
+  reviewmap split              is it too big to review? how to split it into smaller PRs
+  reviewmap scope --task "..." files that don't look related to the task
   reviewmap mcp                start the MCP server for coding agents
 
 Options
@@ -61,6 +69,16 @@ Did the AI cheat? (reviewmap cheat)
   -f, --format <name>    text (default), markdown, json, or prompt (a message to send
                          back to the agent)
       --fail-on <level>  exit with code 1 at this level or above: low, medium or high
+
+Describe, split and scope take the same inputs as reviewmap: --base, --staged, a .diff
+file, - for stdin, --pr <url>
+  describe --title       print only a suggested title
+  split --commands       print git commands that build the parts as stacked branches
+  scope --task "<text>"  what the change was meant to do (an issue, a prompt you gave an agent)
+  scope --task-file <f>  read the task from a file (- for stdin)
+                         With --pr, the pull request's title and description are used.
+  scope --fail           exit with code 1 if any file looks unrelated
+  -f, --format <name>    text (default), markdown, json; scope also takes prompt
 
 Seatbelt (reviewmap seatbelt)
       --install          add the hooks to .claude/settings.json in this project
@@ -94,6 +112,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'ship') return ship(argv.slice(1));
   if (argv[0] === 'cheat') return cheat(argv.slice(1));
   if (argv[0] === 'seatbelt') return seatbelt(argv.slice(1));
+  if (argv[0] === 'describe' || argv[0] === 'split' || argv[0] === 'scope') return extra(argv[0], argv.slice(1));
 
   const { values, positionals } = parseArgs({
     args: argv,
@@ -264,6 +283,88 @@ async function cheat(argv: string[]): Promise<number> {
   else process.stdout.write(formatCheatText(r, { color, label: input.label, all: values.all }));
   if (failOn && r.findings.some((f) => CHEAT_LEVELS.indexOf(f.severity) >= CHEAT_LEVELS.indexOf(failOn))) return 1;
   return 0;
+}
+
+async function extra(cmd: 'describe' | 'split' | 'scope', argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      format: { type: 'string', short: 'f', default: cmd === 'describe' ? 'markdown' : 'text' },
+      base: { type: 'string', short: 'b' },
+      staged: { type: 'boolean', short: 's' },
+      pr: { type: 'string' },
+      title: { type: 'boolean' },
+      commands: { type: 'boolean' },
+      task: { type: 'string', short: 't' },
+      'task-file': { type: 'string' },
+      fail: { type: 'boolean' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const format = values.format!;
+  const formats = cmd === 'scope' ? ['text', 'markdown', 'json', 'prompt'] : cmd === 'describe' ? ['markdown', 'json'] : ['text', 'markdown', 'json'];
+  if (!formats.includes(format)) throw new UsageError(`Unknown format "${format}". Use ${formats.join(', ')}.`);
+  const file = positionals[0];
+  if (positionals.length > 1) throw new UsageError(cmd === 'scope' ? 'Give the task with --task "..." (in quotes).' : 'Give one file at most.');
+
+  // Read the task before the diff, so a missing task fails fast.
+  let task = values.task ?? (values['task-file'] ? (values['task-file'] === '-' ? readStdin() : readFileSync(values['task-file'], 'utf8')) : undefined);
+  if (cmd === 'scope' && !task && values.pr) {
+    const info = await fetchPullInfo(values.pr);
+    task = `${info.title}\n${info.body}`;
+  }
+  if (cmd === 'scope' && !task?.trim()) throw new UsageError('Say what the change was meant to do: reviewmap scope --task "add a refund button to orders".');
+
+  let input: Changes;
+  if (values.pr) input = await fetchPullRequest(values.pr);
+  else if (file === '-') input = { diff: readStdin(), label: 'stdin' };
+  else if (file) input = { diff: readFileSync(file, 'utf8'), label: file };
+  else input = changes({ cwd: process.cwd(), base: values.base, staged: values.staged });
+  const r = analyze(input.diff, readConfig(process.cwd()));
+  if (!r.files.length) {
+    process.stdout.write(`No changes found (${input.label}).\n`);
+    return 0;
+  }
+  const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+
+  if (cmd === 'describe') {
+    const title = suggestTitle(r);
+    if (values.title) process.stdout.write(title + '\n');
+    else if (format === 'json') process.stdout.write(JSON.stringify({ title, body: describeChanges(r) }, null, 2) + '\n');
+    else process.stdout.write(describeChanges(r));
+    return 0;
+  }
+
+  if (cmd === 'split') {
+    const plan = planSplit(r);
+    if (values.commands) {
+      const local = !values.pr && !file;
+      const base = local ? (values.base ?? defaultBase(process.cwd()) ?? 'main') : 'BASE';
+      const head = local ? (currentBranch(process.cwd()) ?? 'HEAD') : 'YOUR_BRANCH';
+      if (local && !values.staged) {
+        const dirty = changes({ cwd: process.cwd(), base: 'HEAD' }).diff.trim();
+        if (dirty) process.stderr.write('reviewmap: you have uncommitted changes. The commands copy files from the last commit, so commit first.\n');
+      }
+      process.stdout.write(splitCommands(plan, base, head) + '\n');
+    } else if (format === 'json') process.stdout.write(JSON.stringify(plan, null, 2) + '\n');
+    else if (format === 'markdown') process.stdout.write(formatSplitMarkdown(plan));
+    else process.stdout.write(formatSplitText(plan, { color, label: input.label }));
+    return 0;
+  }
+
+  const s = checkScope(r, task!);
+  if (format === 'json') process.stdout.write(JSON.stringify(s, null, 2) + '\n');
+  else if (format === 'markdown') process.stdout.write(formatScopeMarkdown(s));
+  else if (format === 'prompt') process.stdout.write((scopePrompt(s) || 'Every changed file looks related to the task.') + '\n');
+  else process.stdout.write(formatScopeText(s, { color, label: input.label }));
+  return values.fail && s.unrelated.length ? 1 : 0;
 }
 
 async function seatbelt(argv: string[]): Promise<number> {

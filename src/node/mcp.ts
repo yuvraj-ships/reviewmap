@@ -14,6 +14,10 @@ import { sinceReview } from '../core/interdiff.js';
 import { runShip } from '../core/ship/index.js';
 import { collectProject, formatShipForAgent } from './ship.js';
 import { cheatPrompt, detectCheats } from '../core/cheat.js';
+import { describeChanges, suggestTitle } from '../core/describe.js';
+import { planSplit } from '../core/split.js';
+import { checkScope, scopePrompt } from '../core/scope.js';
+import { formatSplitMarkdown } from './extras.js';
 
 interface Request {
   jsonrpc: '2.0';
@@ -27,7 +31,9 @@ const INSTRUCTIONS =
   'destructive migrations, disabled tests, secrets, swallowed errors and more). It is rule-based and fast. ' +
   'Call review_changes after you finish editing and before you hand work back. Fix what you can, and tell the user about the rest. ' +
   'Before you say a task is done, call check_my_work: it catches shortcuts like skipped tests, weakened assertions, silenced type errors and loosened CI, which the user will see as cheating. ' +
-  'Before an app goes live (or when the user asks if it is safe), call check_launch: it finds leaked keys, open databases, unprotected API routes and unverified webhooks, with exact fix instructions.';
+  'Before an app goes live (or when the user asks if it is safe), call check_launch: it finds leaked keys, open databases, unprotected API routes and unverified webhooks, with exact fix instructions. ' +
+  'Before you hand work back, call check_scope with the task the user gave you: it lists files you changed that don’t look related, which you should undo or explain. ' +
+  'When the user asks for a pull request, use describe_changes for the description and plan_split if the change is large.';
 
 const TOOLS = [
   {
@@ -78,6 +84,48 @@ const TOOLS = [
       properties: {
         path: { type: 'string', description: 'Repository folder. Defaults to the folder the server was started in.' },
         base: { type: 'string', description: 'Compare with this branch, tag or commit. Defaults to HEAD (only uncommitted changes).' },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'check_scope',
+    title: 'Did I stay on task?',
+    description:
+      'Compare your changes with the task you were given and list files that don’t look related to it (unrequested refactors, reformatted files, drive-by edits). Pass the user’s request as "task". Undo unrelated changes, or tell the user why they were needed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'What you were asked to do, in the user’s words.' },
+        path: { type: 'string', description: 'Repository folder. Defaults to the folder the server was started in.' },
+        base: { type: 'string', description: 'Compare with this branch, tag or commit. Defaults to the default branch.' },
+      },
+      required: ['task'],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'describe_changes',
+    title: 'Write a PR description',
+    description: 'Write a pull request title and description from the current changes: what changed per area, dependencies, database changes, tests and where reviewers should start. Fill in the "Why" section yourself.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Repository folder. Defaults to the folder the server was started in.' },
+        base: { type: 'string', description: 'Compare with this branch, tag or commit. Defaults to the default branch.' },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'plan_split',
+    title: 'Split a big change',
+    description: 'Say whether the current changes are too big to review well, and how to split them into smaller pull requests (moves, dependencies, database, each area with its tests, config, docs).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Repository folder. Defaults to the folder the server was started in.' },
+        base: { type: 'string', description: 'Compare with this branch, tag or commit. Defaults to the default branch.' },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -138,6 +186,23 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
 ${r.findings.map((f) => `- [${f.severity}] ${f.title} at ${f.path}${f.line ? ':' + f.line : ''}: ${f.ask}`).join('\n')}
 
 Undo these and fix the real problem. If one is truly intended, explain it to the user.`);
+      }
+      case 'check_scope':
+      case 'describe_changes':
+      case 'plan_split': {
+        const root = typeof args.path === 'string' && args.path ? args.path : cwd;
+        const c = changes({ cwd: root, base: typeof args.base === 'string' && args.base ? args.base : undefined });
+        const r = analyze(c.diff, configAt(root));
+        if (!r.files.length) return text(`No changes found (${c.label}).`);
+        if (name === 'describe_changes') return text(`Title: ${suggestTitle(r)}
+
+${describeChanges(r, { credit: false })}`);
+        if (name === 'plan_split') return text(formatSplitMarkdown(planSplit(r)));
+        if (typeof args.task !== 'string' || !args.task.trim()) return text('Pass the task you were given as "task".', true);
+        const s = checkScope(r, args.task);
+        return text(s.unrelated.length ? `${s.headline} (${c.label})
+
+${scopePrompt(s)}` : `${s.headline} (${c.label})`);
       }
       case 'list_rules':
         return text(RULES.map((r) => `- ${r.id} (${r.category}, severity ${r.severity}): ${r.title}. ${r.why}`).join('\n'));

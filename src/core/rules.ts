@@ -80,7 +80,7 @@ export const RULES: Rule[] = [
     title: 'SQL built from strings',
     why: 'Gluing values into SQL text is how SQL injection happens.',
     check: 'Use parameters or the query builder instead of string concatenation or interpolation.',
-    test: /(\b(SELECT|INSERT INTO|UPDATE|DELETE FROM)\b[^;]*?(["'`]\s*\+|\+\s*["'`]|\$\{|%s|\{\w*\}|"\s*\.\s*\$|f["']))|(f["'][^"']*\b(SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{)|(\.(raw|query|execute|exec)\(\s*`[^`]*\$\{)/i,
+    test: /(\b(SELECT\b[^;]*?\bFROM|INSERT INTO|UPDATE\s+[\w."`]+\s+SET|DELETE FROM)\b[^;]*?(["'`]\s*\+|\+\s*["'`]|\$\{|%s|\{\w*\}|"\s*\.\s*\$|f["']))|(f["'][^"']*\b(SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{)|(\.(raw|query|execute|exec)\(\s*`[^`]*\$\{)/i,
     where: notTest,
   },
   {

@@ -13,6 +13,10 @@ import { detectCheats } from '../core/cheat.js';
 import { formatCheatMarkdown } from './seatbelt.js';
 import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../core/config.js';
 import { sinceReview } from '../core/interdiff.js';
+import { describeChanges } from '../core/describe.js';
+import { planSplit } from '../core/split.js';
+import { checkScope } from '../core/scope.js';
+import { formatScopeMarkdown, formatSplitMarkdown } from './extras.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -36,7 +40,7 @@ const setOutput = (name: string, value: string) => {
 };
 
 interface PullEvent {
-  pull_request?: { number: number; base: { sha: string }; head: { sha: string } };
+  pull_request?: { number: number; title?: string; body?: string | null; base: { sha: string }; head: { sha: string } };
   repository?: { private?: boolean };
 }
 
@@ -140,11 +144,20 @@ async function run(): Promise<void> {
   const [owner, name] = repo.split('/');
   const cheats = detectCheats(diff, config);
   const cheatPart = cheats.findings.some((f) => f.severity !== 'low') ? '\n' + formatCheatMarkdown(cheats) : '';
-  const body = sincePart + cheatPart + formatMarkdown(r, {
+  // Scope: checked against the PR's own title and description, when there's enough of one.
+  const prText = `${pr.title ?? ''}\n${(pr.body ?? '').replace(/<!--[\s\S]*?-->/g, '')}`;
+  const scope = bool('scope', true) ? checkScope(r, prText) : undefined;
+  // A one-line title is too little to judge by.
+  const scopePart = scope && scope.unrelated.length && scope.words.length >= 4 ? '\n' + formatScopeMarkdown(scope) : '';
+  const plan = bool('split', true) ? planSplit(r) : undefined;
+  const splitPart = plan?.worth ? `\n<details><summary>Too big to review well? A way to split it</summary>\n\n${formatSplitMarkdown(plan)}\nMake the branches locally with \`npx reviewmap split --commands\`.\n</details>\n` : '';
+  const emptyBody = !(pr.body ?? '').replace(/<!--[\s\S]*?-->/g, '').trim();
+  const describePart = bool('describe', true) && emptyBody ? `\n<details><summary>This pull request has no description. Here's a draft</summary>\n\n${describeChanges(r, { credit: false })}\n</details>\n` : '';
+  const body = sincePart + cheatPart + scopePart + formatMarkdown(r, {
     marker: MARKER,
     blobBase: `${server}/${repo}/blob/${pr.head.sha}/`,
     mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : undefined,
-  });
+  }) + splitPart + describePart;
 
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, '') + '\n');
   process.stdout.write(`${LEVEL_LABEL[r.level]}: ${verdict(r)}\n`);
@@ -179,7 +192,8 @@ async function run(): Promise<void> {
   setOutput('level', r.level);
   setOutput('minutes', String(r.minutes));
   setOutput('files-to-review', String(reviewOrder(r).length));
-  setOutput('flags', String(r.files.reduce((n, f) => n + f.findings.length, 0) + r.prFindings.length));
+  setOutput('out-of-scope', String(scopePart ? scope!.unrelated.length : 0));
+  setOutput('flags',String(r.files.reduce((n, f) => n + f.findings.length, 0) + r.prFindings.length));
 
   if (failOn !== 'none' && atLeast(r, failOn)) {
     command('error', `Review Map rated this pull request "${LEVEL_LABEL[r.level]}" (${r.level}), which meets fail-on: ${failOn}.`);

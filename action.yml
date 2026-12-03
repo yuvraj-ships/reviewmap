@@ -21,6 +21,15 @@ inputs:
   sarif:
     description: Also write a SARIF file to this path, for github/codeql-action/upload-sarif.
     default: ''
+  scope:
+    description: List files that don't look related to the pull request's title and description.
+    default: 'true'
+  split:
+    description: Suggest how to split pull requests that are too big to review well.
+    default: 'true'
+  describe:
+    description: When the pull request has no description, include a drafted one in the comment.
+    default: 'true'
 
 outputs:
   level:
@@ -31,6 +40,8 @@ outputs:
     description: Number of files that need review.
   flags:
     description: Number of things flagged.
+  out-of-scope:
+    description: Number of files that don't look related to the pull request description.
 
 runs:
   using: node24

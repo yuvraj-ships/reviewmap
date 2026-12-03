@@ -19,6 +19,7 @@ import { cheatSample, CHEAT_SAMPLE_TITLE } from './samples/cheat.js';
 import { renderCheatHome, renderCheatReport, type CheatDeps } from './ui/cheat.js';
 import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from './core/config.js';
 import { sinceReview } from './core/interdiff.js';
+import { describePanel, scopePanel, splitPanel } from './ui/extras.js';
 
 // ---------------------------------------------------------------------------- state
 
@@ -26,7 +27,11 @@ let report: Report | undefined;
 let reportDiff = '';
 let sourceLabel = '';
 let selected: string | undefined;
-let view: 'files' | 'checklist' = 'files';
+type View = 'files' | 'checklist' | 'describe' | 'split' | 'scope';
+let view: View = 'files';
+/** What the change was meant to do, for the scope tab. PR links fill it from the title and description. */
+let scopeTask = '';
+let prBranches: { base?: string; head?: string } = {};
 const reviewed = new Set<string>();
 const checked = new Set<number>();
 /** The repo's .reviewmap.json (pull request links only). */
@@ -85,7 +90,7 @@ async function copy(text: string, what: string) {
 
 // ---------------------------------------------------------------------------- loading
 
-function load(text: string, label: string, extra: { config?: LoadedConfig; since?: SinceInfo } = {}) {
+function load(text: string, label: string, extra: { config?: LoadedConfig; since?: SinceInfo; task?: string; branches?: { base?: string; head?: string } } = {}) {
   const config = extra.config ?? NO_CONFIG;
   const r = analyze(text, config);
   if (!r.files.length) {
@@ -94,6 +99,8 @@ function load(text: string, label: string, extra: { config?: LoadedConfig; since
   }
   reportConfig = config;
   since = extra.since;
+  scopeTask = extra.task ?? '';
+  prBranches = extra.branches ?? {};
   fullDiff = text;
   fullLabel = label;
   sinceOnly = false;
@@ -180,9 +187,14 @@ async function loadPR(url: string, button?: HTMLButtonElement) {
     if (res.status === 403 || res.status === 429) throw new Error('GitHub’s rate limit was hit (60 requests an hour without signing in). Paste the diff instead, or try later.');
     if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
     const diff = await res.text();
-    const pr = await ghJSON<{ base: { sha: string }; head: { sha: string } }>(`/repos/${owner}/${repo}/pulls/${num}`);
+    const pr = await ghJSON<{ title?: string; body?: string | null; base: { sha: string; ref?: string }; head: { sha: string; ref?: string } }>(`/repos/${owner}/${repo}/pulls/${num}`);
     const [config, s] = pr ? await Promise.all([repoConfig(owner!, repo!, pr.base.sha), sinceLast(owner!, repo!, num!, pr, diff)]) : [NO_CONFIG, undefined];
-    load(diff, `${owner}/${repo}#${num}`, { config, since: s });
+    load(diff, `${owner}/${repo}#${num}`, {
+      config,
+      since: s,
+      task: pr ? `${pr.title ?? ''}\n${(pr.body ?? '').replace(/<!--[\s\S]*?-->/g, '').trim()}`.trim() : '',
+      branches: { base: pr?.base.ref, head: pr?.head.ref },
+    });
   } catch (err) {
     toast(err instanceof Error ? err.message : 'Couldn’t load that pull request.', true);
     if (!button) {
@@ -423,8 +435,9 @@ function renderReport() {
   const tabs = h(
     'div',
     { className: 'tabs', role: 'tablist' },
-    (['files', 'checklist'] as const).map((v) => {
-      const t = h('button', { type: 'button', role: 'tab', className: view === v ? 'on' : '', 'aria-selected': String(view === v) }, v === 'files' ? 'Files' : `Checklist (${r.checklist.length})`);
+    (['files', 'checklist', 'describe', 'split', 'scope'] as const).map((v) => {
+      const name = { files: 'Files', checklist: `Checklist (${r.checklist.length})`, describe: 'PR description', split: 'Split', scope: 'Scope' }[v];
+      const t = h('button', { type: 'button', role: 'tab', className: view === v ? 'on' : '', 'aria-selected': String(view === v) }, name);
       t.addEventListener('click', () => {
         view = v;
         renderReport();
@@ -460,7 +473,7 @@ function renderReport() {
             : null,
           h('p', { className: 'keys muted small' }, h('kbd', {}, 'j'), h('kbd', {}, 'k'), ' move  ', h('kbd', {}, 'x'), ' reviewed  ', h('kbd', {}, 'c'), ' copy checklist'),
         ),
-        h('div', { className: 'main' }, h('div', { className: 'map-head' }, h('span', { className: 'label' }, 'Risk map'), legend), map, tabs, view === 'files' ? filePanel(r) : checklistPanel(r)),
+        h('div', { className: 'main' }, h('div', { className: 'map-head' }, h('span', { className: 'label' }, 'Risk map'), legend), map, tabs, panelFor(r)),
       ),
     ),
   );
@@ -572,6 +585,24 @@ function filePanel(r: Report): HTMLElement {
     findings,
     hunks,
   );
+}
+
+function panelFor(r: Report): HTMLElement {
+  switch (view) {
+    case 'checklist':
+      return checklistPanel(r);
+    case 'describe':
+      return describePanel(r, copy);
+    case 'split':
+      return splitPanel(r, copy, prBranches);
+    case 'scope':
+      return scopePanel(r, copy, scopeTask, (t) => {
+        scopeTask = t;
+        renderReport();
+      });
+    default:
+      return filePanel(r);
+  }
 }
 
 function checklistPanel(r: Report): HTMLElement {

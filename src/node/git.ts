@@ -88,6 +88,24 @@ export async function fetchPullRequest(url: string, token = process.env.GITHUB_T
   return { diff: await res.text(), label: `${owner}/${repo}#${num}` };
 }
 
+/** A pull request's title and description. */
+export async function fetchPullInfo(url: string, token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN): Promise<{ title: string; body: string }> {
+  const m = PR_URL.exec(url.trim());
+  if (!m) throw new Error('Use a link like https://github.com/owner/repo/pull/123');
+  const res = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/pulls/${m[3]}`, {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'reviewmap', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (!res.ok) throw new Error(`Couldn't read the pull request (GitHub answered ${res.status}).`);
+  const j = (await res.json()) as { title?: string; body?: string | null };
+  return { title: j.title ?? '', body: j.body ?? '' };
+}
+
+/** The checked-out branch, or undefined when HEAD is detached. */
+export function currentBranch(cwd: string): string | undefined {
+  const b = tryGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd);
+  return b && b !== 'HEAD' ? b : undefined;
+}
+
 /** The patch as it was at an earlier commit: that commit against where it left the base branch. */
 export function patchAt(cwd: string, commit: string, base?: string): string {
   if (!tryGit(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], cwd)) throw new Error(`Can't find "${commit}". If the branch was rebased, the old commit may be gone; use a commit that still exists.`);

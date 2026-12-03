@@ -1463,3 +1463,91 @@ body.dragging.ship-mode .drop-zone,
 .since-banner-go:hover {
   text-decoration: underline;
 }
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.extra .btn-row {
+  margin-top: 10px;
+}
+.extra-title {
+  margin: 4px 0 10px;
+  font-weight: 600;
+}
+.extra-verdict {
+  margin: 0 0 4px;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+.extra-verdict.warn {
+  color: var(--high);
+}
+.md-draft {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font: 0.82rem/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 560px;
+  overflow: auto;
+}
+.split-parts {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+  display: grid;
+  gap: 12px;
+}
+.split-parts li::marker {
+  font: 600 0.9rem var(--mono);
+  color: var(--muted);
+}
+.split-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+.split-parts p {
+  margin: 2px 0 0;
+}
+.split-files {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.scope-task {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+.scope-result {
+  margin-top: 16px;
+}
+.scope-list {
+  margin: 6px 0 12px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.scope-related {
+  margin: 12px 0;
+}
+.scope-related summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.split-anyway summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin: 10px 0 4px;
+}

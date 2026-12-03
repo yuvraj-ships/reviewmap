@@ -95,6 +95,33 @@ This adds two hooks to `.claude/settings.json` in your project (`--user` for eve
 Everything else runs as normal. Try a command with `npx reviewmap seatbelt --try "git push -f"`, and remove it with
 `npx reviewmap seatbelt --uninstall`. Installing reviewmap as a dev dependency makes the hooks start faster.
 
+## Pull request helpers
+
+Three things for the person opening the pull request, all worked out from the diff:
+
+- **Did it stay on task?** Give it what the change was meant to do (the issue, or the prompt you gave your agent) and it lists
+  files that share nothing with the task and that nothing related uses: the drive-by refactor, the reformatted file,
+  the config tweak nobody asked for. Tests, imports and dependency files that go with the work are not flagged.
+- **A PR description.** What changed in each area, new and removed functions, dependency updates with versions,
+  database changes, tests, and where reviewers should look first. It leaves a "Why" section for you.
+- **Split it.** Past about 400 lines, reviewers skim. It proposes smaller pull requests in a sensible order
+  (moves and formatting, dependencies, database, shared code, each area with its tests, config, docs)
+  and gives you the git commands to make them as stacked branches.
+
+```bash
+npx reviewmap scope --task "let support staff refund an order"
+npx reviewmap describe            # Markdown, ready for the PR body
+npx reviewmap describe --title    # a suggested title
+npx reviewmap split               # is it too big? how to split it
+npx reviewmap split --commands    # git commands that make the branches
+```
+
+With the GitHub CLI: `gh pr create --title "$(npx reviewmap describe --title)" --body "$(npx reviewmap describe)"`.
+
+They're also tabs in the web app, MCP tools for agents (`check_scope`, `describe_changes`, `plan_split`), and part of
+the Action's comment. Scope is checked against the pull request's own title and description.
+It's word matching, not AI, so it explains every call and won't flag anything when the task matches no file at all.
+
 ## Five ways to use it
 
 | | Good for |
@@ -114,6 +141,7 @@ Paste the output of `git diff`, drop a `.patch` file, or paste a public GitHub P
 - **Reasons, not scores.** Every flag says what it is, why it matters and what to check.
 - **The diff, annotated**, with risky lines highlighted.
 - **A checklist** you can copy as Markdown into the PR.
+- **PR description, Split and Scope tabs.** See [Pull request helpers](#pull-request-helpers).
 - **Noise skipped.** Lockfiles, generated files, renames and whitespace-only changes are folded away.
 
 Link straight to a public PR with `https://yuvraj-ships.github.io/reviewmap/#/pr/OWNER/REPO/NUMBER`.
@@ -148,9 +176,12 @@ It reads the diff through the GitHub API, so it never runs code from the pull re
 | `comment` | `true` | Post the comment |
 | `annotations` | `true` | Mark risky lines in the diff |
 | `sarif` | | Also write a SARIF file to this path, for `github/codeql-action/upload-sarif` |
+| `scope` | `true` | List files that don't look related to the PR title and description |
+| `split` | `true` | Suggest how to split pull requests that are too big to review well |
+| `describe` | `true` | When the PR has no description, include a drafted one in the comment |
 | `token` | `github.token` | |
 
-Outputs: `level`, `minutes`, `files-to-review`, `flags`.
+Outputs: `level`, `minutes`, `files-to-review`, `flags`, `out-of-scope`.
 
 Pull requests from forks get a read-only token, so there's no comment for those. The report is still in the job summary.
 
@@ -170,6 +201,9 @@ npx reviewmap --pr https://github.com/owner/repo/pull/123
 npx reviewmap ship               # launch check for the whole project
 npx reviewmap cheat              # did the AI cheat?
 npx reviewmap seatbelt --install # seatbelt for Claude Code
+npx reviewmap scope --task "..." # files that don't look related to the task
+npx reviewmap describe           # a PR description
+npx reviewmap split              # how to split a big change
 npx reviewmap --mark             # review, then remember this commit as reviewed
 npx reviewmap --since last       # only what changed since you ran --mark
 npx reviewmap --since abc1234    # only what changed since that commit
@@ -198,7 +232,7 @@ For Cursor, VS Code and other clients, add this to their MCP config:
 { "mcpServers": { "reviewmap": { "command": "npx", "args": ["-y", "reviewmap", "mcp"] } } }
 ```
 
-Tools: `review_changes` (the current repo, like the CLI, with an optional `since` commit), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `check_my_work` (did I cheat?) and `list_rules`.
+Tools: `review_changes` (the current repo, like the CLI, with an optional `since` commit), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `check_my_work` (did I cheat?), `check_scope` (did I stay on task?), `describe_changes` (a PR title and description), `plan_split` and `list_rules`.
 
 ### Browser extension
 

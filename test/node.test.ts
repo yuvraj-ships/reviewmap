@@ -4,6 +4,10 @@ import { atLeast, verdict } from '../src/core/summary.js';
 import { SAMPLES } from '../src/samples/index.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from '../src/node/format.js';
 import { handle } from '../src/node/mcp.js';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const refund = analyze(SAMPLES.find((s) => s.id === 'refund')!.diff);
 const tidy = analyze(SAMPLES.find((s) => s.id === 'tidy')!.diff);
@@ -61,7 +65,7 @@ describe('MCP server', () => {
     expect(init.result.protocolVersion).toBe('2025-06-18');
     expect(init.result.capabilities.tools).toBeDefined();
     expect(call('notifications/initialized', undefined, true)).toBeUndefined();
-    expect(call('tools/list')!.result.tools.map((t: { name: string }) => t.name)).toEqual(['review_changes', 'review_diff', 'check_launch', 'check_my_work', 'list_rules']);
+    expect(call('tools/list')!.result.tools.map((t: { name: string }) => t.name)).toEqual(['review_changes', 'review_diff', 'check_launch', 'check_my_work', 'check_scope', 'describe_changes', 'plan_split', 'list_rules']);
   });
   it('reviews a diff', () => {
     const res = call('tools/call', { name: 'review_diff', arguments: { diff: SAMPLES[0]!.diff } })!;
@@ -73,5 +77,30 @@ describe('MCP server', () => {
     expect(call('tools/call', { name: 'nope', arguments: {} })!.error.code).toBe(-32602);
     expect(call('resources/list')!.error.code).toBe(-32601);
     expect(call('tools/call', { name: 'review_changes', arguments: { path: '/definitely/not/a/repo' } })!.result.isError).toBe(true);
+  });
+  it('checks scope, describes and plans a split in a real repo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'reviewmap-mcp-'));
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'test');
+    mkdirSync(join(dir, 'src/billing'), { recursive: true });
+    mkdirSync(join(dir, 'src/profile'), { recursive: true });
+    writeFileSync(join(dir, 'README.md'), '# app\n');
+    git('add', '.');
+    git('commit', '-qm', 'init');
+    writeFileSync(join(dir, 'src/billing/refund.ts'), 'export function refundOrder(id: string) {\n  return id;\n}\n');
+    writeFileSync(join(dir, 'src/profile/avatar.ts'), 'export function resizeAvatar(x: number) {\n  return x;\n}\n');
+    try {
+      const tool = (name: string, args: Record<string, unknown>) => call('tools/call', { name, arguments: { path: dir, base: 'HEAD', ...args } })!.result;
+      const scope = tool('check_scope', { task: 'Let customers refund an order' });
+      expect(scope.content[0].text).toContain('src/profile/avatar.ts');
+      expect(scope.content[0].text).not.toContain('src/billing/refund.ts:');
+      expect(tool('check_scope', {}).isError).toBe(true);
+      expect(tool('describe_changes', {}).content[0].text).toMatch(/^Title: /);
+      expect(tool('plan_split', {}).content[0].text).toContain('No need to split');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -259,7 +259,7 @@ var RULES = [
     title: "SQL built from strings",
     why: "Gluing values into SQL text is how SQL injection happens.",
     check: "Use parameters or the query builder instead of string concatenation or interpolation.",
-    test: /(\b(SELECT|INSERT INTO|UPDATE|DELETE FROM)\b[^;]*?(["'`]\s*\+|\+\s*["'`]|\$\{|%s|\{\w*\}|"\s*\.\s*\$|f["']))|(f["'][^"']*\b(SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{)|(\.(raw|query|execute|exec)\(\s*`[^`]*\$\{)/i,
+    test: /(\b(SELECT\b[^;]*?\bFROM|INSERT INTO|UPDATE\s+[\w."`]+\s+SET|DELETE FROM)\b[^;]*?(["'`]\s*\+|\+\s*["'`]|\$\{|%s|\{\w*\}|"\s*\.\s*\$|f["']))|(f["'][^"']*\b(SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{)|(\.(raw|query|execute|exec)\(\s*`[^`]*\$\{)/i,
     where: notTest
   },
   {
@@ -771,9 +771,9 @@ function loadConfig(text) {
     ignored: (p) => ignore.some((g) => g.test(p)),
     severity: (rule) => rules.get(rule),
     watch: (p) => {
-      const rank = { low: 1, medium: 2, high: 3, critical: 4 };
+      const rank2 = { low: 1, medium: 2, high: 3, critical: 4 };
       let best;
-      for (const [g, l] of watch) if (g.test(p) && (!best || rank[l] > rank[best])) best = l;
+      for (const [g, l] of watch) if (g.test(p) && (!best || rank2[l] > rank2[best])) best = l;
       return best;
     },
     custom,
@@ -798,10 +798,10 @@ function levelOf(findings, noise) {
   for (const f of findings) byRule.set(f.rule, [...byRule.get(f.rule) ?? [], f]);
   let score = 0;
   let max = 0;
-  for (const list of byRule.values()) {
-    const s = list[0].severity;
+  for (const list2 of byRule.values()) {
+    const s = list2[0].severity;
     max = Math.max(max, s);
-    score += WEIGHT[s] + Math.min(list.length - 1, 3);
+    score += WEIGHT[s] + Math.min(list2.length - 1, 3);
   }
   if (noise && max < 3) return { score, level: "skip" };
   if (max === 4 || score >= 40) return { score, level: "critical" };
@@ -987,10 +987,10 @@ function analyze(diffText, config = NO_CONFIG) {
   }
   prFindings.splice(0, prFindings.length, ...tune(prFindings, config));
   const skipped = reports.filter((r) => r.level === "skip");
-  const changed = (r) => r.file.additions + r.file.deletions;
+  const changed3 = (r) => r.file.additions + r.file.deletions;
   const minutes = Math.max(
     1,
-    Math.round(reviewFiles.reduce((s, r) => s + changed(r) / 8 + (LEVEL_RANK[r.level] >= 3 ? 3 : 0.5), 0))
+    Math.round(reviewFiles.reduce((s, r) => s + changed3(r) / 8 + (LEVEL_RANK[r.level] >= 3 ? 3 : 0.5), 0))
   );
   const all = [...prFindings, ...reports.flatMap((r) => r.findings)];
   const byRule = /* @__PURE__ */ new Map();
@@ -1011,7 +1011,7 @@ function analyze(diffText, config = NO_CONFIG) {
       deletions: reports.reduce((s, r) => s + r.file.deletions, 0),
       reviewFiles: reviewFiles.length,
       skippedFiles: skipped.length,
-      skippedLines: skipped.reduce((s, r) => s + changed(r), 0)
+      skippedLines: skipped.reduce((s, r) => s + changed3(r), 0)
     },
     level: reports.length ? level : "skip",
     minutes,
@@ -1565,17 +1565,17 @@ function detectCheats(diff, config = NO_CONFIG) {
       }
       if (/package\.json$/.test(f.path)) {
         const lost = del.find((l) => /^\s*"(test|lint|typecheck)"\s*:/.test(l.text));
-        const name = lost && /"(\w+)"/.exec(lost.text)?.[1];
-        if (lost && name && !add.some((l) => new RegExp(`^\\s*"${name}"\\s*:`).test(l.text)))
+        const name2 = lost && /"(\w+)"/.exec(lost.text)?.[1];
+        if (lost && name2 && !add.some((l) => new RegExp(`^\\s*"${name2}"\\s*:`).test(l.text)))
           push({
             id: "script-neutered",
             severity: "high",
             path: f.path,
             line: lost.oldNo,
             excerpt: short(lost.text),
-            title: `Removed the "${name}" script`,
-            what: `The project no longer has a "${name}" command, so nothing runs those checks.`,
-            ask: `Put the "${name}" script back in ${f.path}.`
+            title: `Removed the "${name2}" script`,
+            what: `The project no longer has a "${name2}" command, so nothing runs those checks.`,
+            ask: `Put the "${name2}" script back in ${f.path}.`
           });
       }
       for (const d of del) {
@@ -1815,12 +1815,463 @@ function sinceReview(reviewedDiff, currentDiff) {
   return { diff: formatDiff(kept), files, dropped: [...new Set([...old.values()].map((f) => f.path))], unchanged };
 }
 
+// src/core/areas.ts
+var GENERIC = /* @__PURE__ */ new Set([
+  "src",
+  "lib",
+  "libs",
+  "app",
+  "source",
+  "sources",
+  "pkg",
+  "internal",
+  "main",
+  "java",
+  "kotlin",
+  "scala",
+  "python",
+  "js",
+  "ts",
+  "com",
+  "org",
+  "net",
+  "io",
+  "test",
+  "tests",
+  "__tests__",
+  "spec",
+  "specs",
+  "e2e",
+  "unit",
+  "integration",
+  "cypress",
+  "playwright",
+  "(app)",
+  "(main)",
+  "(site)"
+]);
+var WORKSPACES = /* @__PURE__ */ new Set(["packages", "apps", "services", "modules", "crates", "plugins", "libs"]);
+var MANIFEST = /(^|\/)(package\.json|requirements[^/]*\.txt|pyproject\.toml|Pipfile|go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?|pubspec\.yaml|mix\.exs)$/i;
+var INFRA = /(^|\/)(\.github|\.circleci|\.gitlab|k8s|kubernetes|helm|charts|deploy|infra|terraform)\/|Dockerfile|docker-compose|\.tf$|\.hcl$/i;
+var SHARED = /* @__PURE__ */ new Set(["lib", "utils", "util", "shared", "common", "core", "types", "helpers", "models", "model", "schema", "config"]);
+var changed = (f) => f.file.additions + f.file.deletions;
+function stemOf(path) {
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  return base.replace(/\.[^.]+$/, "").replace(/([._-](test|spec|stories|story|e2e))$/i, "").replace(/^test_/i, "").replace(/_test$/i, "").replace(/Tests?$/, "").toLowerCase();
+}
+function folders(path) {
+  const parts = path.split("/").slice(0, -1);
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (WORKSPACES.has(p.toLowerCase()) && parts[i + 1] && i === 0) {
+      out.push(`${parts[i + 1]}`);
+      i++;
+      continue;
+    }
+    if (GENERIC.has(p.toLowerCase())) continue;
+    out.push(p);
+  }
+  return out;
+}
+function areaKey(path, depth) {
+  const f = folders(path);
+  if (!f.length) return stemOf(path) || path;
+  return f.slice(0, depth).join("/");
+}
+var isNoise = (f) => f.noise === "formatting" || f.noise === "rename" || f.noise === "generated" && f.kind !== "lockfile";
+function specialKind(f) {
+  if (f.noise === "ignored") return void 0;
+  if (isNoise(f)) return "moves";
+  if (f.kind === "lockfile" || MANIFEST.test(f.file.path)) return "deps";
+  if (f.kind === "migration") return "db";
+  if (f.kind === "config" && (!folders(f.file.path).length || INFRA.test(f.file.path))) return "config";
+  if (f.kind === "docs") return "docs";
+  return void 0;
+}
+var TITLE = {
+  moves: "Moves and formatting",
+  deps: "Dependencies",
+  db: "Database changes",
+  config: "Config and CI",
+  docs: "Docs"
+};
+function levelOf2(files) {
+  const top = Math.max(0, ...files.map((f) => LEVEL_RANK[f.level]));
+  return Object.keys(LEVEL_RANK).find((l) => LEVEL_RANK[l] === top) ?? "skip";
+}
+function make(key2, title, kind, files) {
+  return { key: key2, title, kind, files, lines: files.reduce((s, f) => s + changed(f), 0), level: levelOf2(files) };
+}
+function groupAreas(r) {
+  const files = r.files.filter((f) => f.noise !== "ignored");
+  const special = /* @__PURE__ */ new Map();
+  const code = [];
+  for (const f of files) {
+    const k = specialKind(f);
+    if (k) special.set(k, [...special.get(k) ?? [], f]);
+    else code.push(f);
+  }
+  const codeStem = /* @__PURE__ */ new Map();
+  for (const f of code) if (f.kind !== "test") codeStem.set(stemOf(f.file.path), f);
+  const home = (f, depth) => {
+    const twin = f.kind === "test" ? codeStem.get(stemOf(f.file.path)) : void 0;
+    return areaKey((twin ?? f).file.path, depth);
+  };
+  const groupBy = (list2, depth) => {
+    const m = /* @__PURE__ */ new Map();
+    for (const f of list2) m.set(home(f, depth), [...m.get(home(f, depth)) ?? [], f]);
+    return m;
+  };
+  let groups = groupBy(code, 1);
+  const allLines = code.reduce((s, f) => s + changed(f), 0);
+  for (const [key2, list2] of [...groups]) {
+    const lines = list2.reduce((s, f) => s + changed(f), 0);
+    if (list2.length < 4 || lines * 2 < allLines) continue;
+    const deeper = groupBy(list2, 2);
+    if (deeper.size < 2) continue;
+    groups.delete(key2);
+    for (const [k, l] of deeper) groups.set(k, l);
+  }
+  const areas = [...groups].map(([key2, list2]) => make(key2, list2.length === 1 && !folders(list2[0].file.path).length ? list2[0].file.path.slice(list2[0].file.path.lastIndexOf("/") + 1) : key2, "code", list2));
+  for (const [kind, list2] of special) areas.push(make(kind, TITLE[kind], kind, list2));
+  return areas;
+}
+var isShared = (a) => a.kind === "code" && SHARED.has(a.key.split("/").pop().toLowerCase());
+var isManifest = (path) => MANIFEST.test(path);
+
+// src/core/describe.ts
+var DECL = [
+  /^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
+  /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
+  /^\s*class\s+([A-Za-z_]\w*)/,
+  /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(/,
+  /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/,
+  /^\s*(?:public|protected)\s+(?:static\s+)?(?:async\s+)?[\w<>[\],\s]+?\s+([A-Za-z_]\w*)\s*\(/
+];
+function declared(f) {
+  const add = /* @__PURE__ */ new Set();
+  const del = /* @__PURE__ */ new Set();
+  for (const h of f.hunks)
+    for (const l of h.lines) {
+      if (l.type === "ctx") continue;
+      for (const re of DECL) {
+        const m = re.exec(l.text);
+        if (m?.[1] && !/^(if|for|while|switch|return|new)$/.test(m[1])) {
+          (l.type === "add" ? add : del).add(m[1]);
+          break;
+        }
+      }
+    }
+  return [[...add].filter((n) => !del.has(n)), [...del].filter((n) => !add.has(n))];
+}
+var NPM_DEP = /^\s*"(@?[\w.-]+(?:\/[\w.-]+)?)"\s*:\s*"((?:[\^~<>=]*\s*\d|workspace:|npm:|file:|link:|github:|git\+|https?:|latest|next|\*)[^"]*)"/;
+var PY_DEP = /^\s*"?([A-Za-z][\w.-]*)(?:\[[^\]]*\])?\s*(==|>=|~=|<=|>|<|!=)\s*([\w.*+-]+)/;
+var GO_DEP = /^\s*(?:require\s+)?([\w.-]+\.[\w.-]+\/[\w./-]+)\s+(v[\w.+-]+)/;
+function dependencyChanges(files) {
+  const out = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const base = f.path.slice(f.path.lastIndexOf("/") + 1);
+    const re = base === "package.json" ? NPM_DEP : base === "go.mod" ? GO_DEP : /^requirements[^/]*\.txt$|^pyproject\.toml$/.test(base) ? PY_DEP : void 0;
+    if (!re) continue;
+    for (const h of f.hunks)
+      for (const l of h.lines) {
+        if (l.type === "ctx") continue;
+        const m = re.exec(l.text);
+        if (!m) continue;
+        const name2 = m[1];
+        if (base === "package.json" && ["version", "node", "npm"].includes(name2)) continue;
+        const version = re === PY_DEP ? `${m[2]}${m[3]}` : m[2];
+        const key2 = `${f.path}:${name2.toLowerCase()}`;
+        const e = out.get(key2) ?? { name: name2, file: f.path };
+        if (l.type === "add") e.to = version;
+        else e.from = version;
+        out.set(key2, e);
+      }
+  }
+  return [...out.values()].filter((d) => d.from !== d.to);
+}
+var list = (xs, max = 4) => {
+  const shown = xs.slice(0, max).map((x) => `\`${x}\``);
+  const more = xs.length - shown.length;
+  const all = more > 0 ? [...shown, `${more} more`] : shown;
+  return all.length <= 1 ? all[0] ?? "" : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
+};
+var plural2 = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+var name = (p) => p.slice(p.lastIndexOf("/") + 1);
+function areaLine(files) {
+  const added2 = files.filter((f) => f.file.status === "added").map((f) => name(f.file.path));
+  const removed2 = files.filter((f) => f.file.status === "deleted").map((f) => name(f.file.path));
+  const renamed = files.filter((f) => f.file.status === "renamed").map((f) => `${name(f.file.oldPath)} \u2192 ${name(f.file.newPath)}`);
+  const changed3 = files.filter((f) => f.file.status === "modified").map((f) => name(f.file.path));
+  const newNames = files.flatMap((f) => declared(f.file)[0]);
+  const goneNames = files.flatMap((f) => declared(f.file)[1]);
+  const bits = [];
+  if (added2.length) bits.push(`adds ${list(added2)}`);
+  if (changed3.length) bits.push(`changes ${list(changed3)}`);
+  if (renamed.length) bits.push(`renames ${list(renamed, 2)}`);
+  if (removed2.length) bits.push(`removes ${list(removed2)}`);
+  let s = bits.join("; ");
+  if (newNames.length) s += `. New: ${list([...new Set(newNames)], 5)}`;
+  if (goneNames.length) s += `. Removed: ${list([...new Set(goneNames)], 5)}`;
+  return s;
+}
+function describeChanges(r, o = {}) {
+  const areas = groupAreas(r);
+  const code = areas.filter((a) => a.kind === "code").sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.lines - a.lines);
+  const out = [];
+  const names = code.map((a) => a.title);
+  out.push(
+    "## Why",
+    "",
+    "<!-- One or two sentences: what problem this solves, or link the issue. -->",
+    "",
+    "## What changed",
+    "",
+    names.length ? `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}) in ${names.length === 1 ? `\`${names[0]}\`` : `${names.length} areas`}.` : `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}).`,
+    ""
+  );
+  for (const a of code.slice(0, 8)) {
+    const src = a.files.filter((f) => f.kind !== "test");
+    const tests2 = a.files.filter((f) => f.kind === "test");
+    const line = areaLine(src.length ? src : a.files);
+    if (a.files.length === 1 && a.title === name(a.files[0].file.path)) {
+      const p = a.files[0].file.path;
+      out.push(`- ${line.replace(`\`${name(p)}\``, `\`${p}\``).replace(/^./, (c) => c.toUpperCase())}.`);
+      continue;
+    }
+    out.push(`- **${a.title}**: ${line}${src.length && tests2.length ? ` (with ${plural2(tests2.length, "test file")})` : ""}.`);
+  }
+  if (code.length > 8) out.push(`- \u2026and small changes in ${list(code.slice(8).map((a) => a.title), 5).replace(/`/g, "")}.`);
+  const docs = areas.find((a) => a.kind === "docs");
+  if (docs) out.push(`- **Docs**: ${areaLine(docs.files)}.`);
+  const config = areas.find((a) => a.kind === "config");
+  if (config) out.push(`- **Config and CI**: ${areaLine(config.files)}.`);
+  const deps = dependencyChanges(r.files.map((f) => f.file));
+  if (deps.length) {
+    out.push("", "## Dependencies", "");
+    for (const d of deps.slice(0, 12)) out.push(`- ${d.from && d.to ? `Updates \`${d.name}\` ${d.from} \u2192 ${d.to}` : d.to ? `Adds \`${d.name}\` ${d.to}` : `Removes \`${d.name}\``}`);
+    if (deps.length > 12) out.push(`- \u2026and ${deps.length - 12} more`);
+  }
+  const db = areas.find((a) => a.kind === "db");
+  if (db) {
+    out.push("", "## Database", "", `- ${areaLine(db.files).replace(/^./, (c) => c.toUpperCase())}.`);
+    const destructive = db.files.flatMap((f) => f.findings).filter((f) => f.rule === "destructive-sql");
+    if (destructive.length) out.push(`- Deletes data or drops something (${list([...new Set(destructive.map((f) => name(f.path ?? "")))])}). It can't be undone; check there's a backup and a way back.`);
+  }
+  const tests = r.files.filter((f) => f.kind === "test" && f.noise !== "ignored");
+  const noTests = r.prFindings.find((f) => f.rule === "no-tests");
+  out.push("", "## Tests", "");
+  if (tests.length) {
+    const added2 = tests.filter((f) => f.file.status === "added");
+    const removed2 = tests.filter((f) => f.file.status === "deleted");
+    const changed3 = tests.filter((f) => f.file.status !== "added" && f.file.status !== "deleted");
+    if (added2.length) out.push(`- Adds ${list(added2.map((f) => name(f.file.path)))}`);
+    if (changed3.length) out.push(`- Changes ${list(changed3.map((f) => name(f.file.path)))}`);
+    if (removed2.length) out.push(`- Removes ${list(removed2.map((f) => name(f.file.path)))}`);
+  } else out.push(noTests ? `- No test changes, with ${noTests.title.split(" lines")[0]} lines of new code.` : "- No test changes.");
+  out.push("- [ ] I ran the tests", "- [ ] I tried it by hand");
+  const careful = r.files.filter((f) => LEVEL_RANK[f.level] >= 3).slice(0, 4);
+  if (careful.length) {
+    out.push("", "## Where to look first", "");
+    for (const f of careful) out.push(`- \`${f.file.path}\`${f.findings[0] ? `: ${f.findings[0].title.replace(/\.$/, "")}` : ""}`);
+  }
+  const skipped = r.files.filter((f) => f.level === "skip");
+  if (skipped.length) out.push("", `${skipped.length === 1 ? "1 file is" : `${skipped.length} files are`} safe to skim: lockfiles, generated files, moves or formatting only.`);
+  if (o.credit !== false) out.push("", `<sub>Drafted from the diff by [Review Map](${SITE}). Edit it before posting.</sub>`);
+  return out.join("\n").replace(/\n{3,}/g, "\n\n") + "\n";
+}
+
+// src/core/split.ts
+var SPLIT_LINES = 400;
+var MAX_PARTS = 7;
+var WHY = {
+  moves: "No behaviour change, so it can be approved in a minute and gets the noise out of the way.",
+  deps: "Dependency changes on their own are easy to check and easy to revert.",
+  db: "Schema changes go in before the code that needs them, and get a reviewer who knows the data.",
+  code: "",
+  config: "Build, CI and config changes, for whoever owns them.",
+  docs: "Docs only. Quick to read."
+};
+var ORDER = { moves: 0, deps: 1, db: 2, code: 3, config: 5, docs: 6 };
+var fmt = (n) => n.toLocaleString("en-US");
+function planSplit(r) {
+  let areas = groupAreas(r);
+  const reviewLines = r.files.filter((f) => f.level !== "skip").reduce((s, f) => s + f.file.additions + f.file.deletions, 0);
+  const code = areas.filter((a) => a.kind === "code").sort((a, b) => b.lines - a.lines);
+  const room = MAX_PARTS - (areas.length - code.length);
+  if (code.length > Math.max(1, room)) {
+    const keep = code.slice(0, Math.max(1, room - 1));
+    const rest = code.slice(keep.length);
+    const files = rest.flatMap((a) => a.files);
+    const merged = { key: "other", title: "Smaller changes", kind: "code", files, lines: rest.reduce((s, a) => s + a.lines, 0), level: rest.map((a) => a.level).sort((x, y) => rank(y) - rank(x))[0] ?? "low" };
+    areas = [...areas.filter((a) => a.kind !== "code"), ...keep, merged];
+  }
+  areas.sort((a, b) => ORDER[a.kind] + (isShared(a) ? -0.5 : 0) - (ORDER[b.kind] + (isShared(b) ? -0.5 : 0)) || b.lines - a.lines);
+  const riskiest = areas.filter((a) => a.kind === "code" && rank(a.level) >= 3).sort((a, b) => rank(b.level) - rank(a.level) || b.lines - a.lines)[0];
+  const parts = areas.map((a, i) => ({
+    n: i + 1,
+    title: a.kind === "code" && a.key !== "other" ? `Changes in ${a.title}` : a.title,
+    why: a.kind !== "code" ? WHY[a.kind] : a.key === "other" ? "The remaining small changes, together." : isShared(a) ? "Other parts use this code, so it goes first." : a === riskiest ? "The riskiest part. Give it a reviewer who knows this area." : a.files.some((f) => f.kind === "test") && a.files.some((f) => f.kind !== "test") ? "One area, with its tests." : "One area on its own.",
+    files: a.files.map((f) => f.file.path),
+    checkout: a.files.filter((f) => f.file.status !== "deleted").map((f) => f.file.newPath),
+    removes: a.files.flatMap((f) => f.file.status === "deleted" ? [f.file.oldPath] : f.file.status === "renamed" ? [f.file.oldPath] : []),
+    lines: a.lines,
+    level: a.level
+  }));
+  const real = parts.filter((p) => p.lines > 0);
+  const big = reviewLines > SPLIT_LINES || r.totals.reviewFiles > 25;
+  const worth = big && real.length >= 2;
+  const reason = !big ? `${fmt(reviewLines)} lines to review. That's small enough to review in one go.` : real.length < 2 ? `${fmt(reviewLines)} lines to review, but it's all one area, so there's no obvious place to split it.` : `${fmt(reviewLines)} lines to review in ${r.totals.reviewFiles} files. Past about ${SPLIT_LINES} lines, reviewers skim instead of reading. These ${parts.length} parts can each be reviewed on their own.`;
+  return { worth, reason, lines: reviewLines, parts };
+}
+function rank(l) {
+  return { skip: 0, low: 1, medium: 2, high: 3, critical: 4 }[l];
+}
+
+// src/core/scope.ts
+var STOP = new Set(
+  "the and for with from into onto this that these those then than there their them they you your our out not but are was were will would should could can cant have has had its it\u2019s also just only some any all each every when where which while what who why how please make makes made making add adds added adding fix fixes fixed fixing update updates updated updating change changes changed changing use uses used using new old way like want need needs needed sure dont doesnt don\u2019t doesn\u2019t get gets got set sets one two more less very much many work works working thing things stuff code file files issue bug json yaml yml toml tsx jsx mjs cjs txt src lib index main app spec test tests readme feature task able against between without within across around after before about again because being both does doing done here more most other same such too under until upon well ".split(/\s+/)
+);
+var SAME = [
+  ["auth", "login", "logout", "signin", "signup", "session", "password", "oauth", "jwt", "authenticate", "authentication", "credential", "sso"],
+  ["pay", "payment", "billing", "invoice", "charge", "stripe", "checkout", "refund", "subscription", "price", "pricing", "plan"],
+  ["user", "account", "profile", "member"],
+  ["mail", "email", "smtp", "notification", "notify", "inbox"],
+  ["database", "db", "sql", "migration", "schema", "table"],
+  ["style", "css", "theme", "color", "colour", "dark"],
+  ["upload", "file", "attachment", "storage", "s3", "bucket"],
+  ["search", "filter", "sort"],
+  ["cart", "basket", "order"],
+  ["i18n", "translation", "locale", "language", "l10n"]
+];
+var CANON = /* @__PURE__ */ new Map();
+for (const g of SAME) for (const w of g) CANON.set(w, g[0]);
+function stem(w) {
+  if (w.length > 5 && w.endsWith("ies")) return w.slice(0, -3) + "y";
+  if (w.length > 5 && w.endsWith("ing")) return w.slice(0, -3);
+  if (w.length > 4 && w.endsWith("ed")) return w.slice(0, -2);
+  if (w.length > 4 && /(ches|shes|sses|xes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+}
+function wordsOf(text) {
+  const out = /* @__PURE__ */ new Set();
+  for (const raw of text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/)) {
+    if (raw.length < 3 && raw !== "db" && raw !== "ui" && raw !== "s3") continue;
+    if (STOP.has(raw) || /^\d+$/.test(raw)) continue;
+    const s = stem(raw);
+    if (STOP.has(s)) continue;
+    out.add(CANON.get(raw) ?? CANON.get(s) ?? s);
+  }
+  return [...out];
+}
+var IMPORT = /(?:import\s[^'"]*from\s*|import\s*\(\s*|require\s*\(\s*|^\s*import\s+|^\s*from\s+)['"]?([^'"\s;)]+)/;
+function importsIn(f) {
+  const out = [];
+  for (const h of f.file.hunks) for (const l of h.lines) if (l.type === "add") {
+    const m = IMPORT.exec(l.text);
+    if (m?.[1]) out.push(m[1]);
+  }
+  return out;
+}
+function fileWords(f) {
+  const w = new Set(wordsOf(f.file.path));
+  for (const n of wordsOf(f.file.oldPath)) w.add(n);
+  for (const h of f.file.hunks) for (const n of wordsOf(h.section)) w.add(n);
+  const [a, d] = declared(f.file);
+  for (const n of [...a, ...d]) for (const x of wordsOf(n)) w.add(x);
+  return w;
+}
+var changed2 = (f) => f.file.additions + f.file.deletions;
+function checkScope(r, task) {
+  const words = wordsOf(task);
+  const files = r.files.filter((f) => f.noise !== "ignored");
+  const empty = (headline) => ({ related: [], supporting: [], unrelated: [], words, noMatch: true, headline });
+  if (words.length < 2) return empty("Describe the task in a few more words to check the scope.");
+  const taskSet = new Set(words);
+  const related = /* @__PURE__ */ new Map();
+  const supporting = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    if (f.noise === "formatting" || f.noise === "generated") continue;
+    const hits = [...fileWords(f)].filter((w) => taskSet.has(w));
+    if (hits.length) related.set(f.file.path, { path: f.file.path, why: `Matches \u201C${hits.slice(0, 3).join("\u201D, \u201C")}\u201D`, lines: changed2(f) });
+  }
+  if (!related.size) return empty("None of the changed files obviously match the task. The task may use different words than the code, so nothing is flagged.");
+  const byStem = /* @__PURE__ */ new Map();
+  for (const p of related.keys()) byStem.set(stemOf(p), p);
+  const relatedFiles = () => files.filter((f) => (related.has(f.file.path) || supporting.has(f.file.path)) && f.kind !== "test" && f.kind !== "lockfile" && !isManifest(f.file.path));
+  const isIn = (p) => related.has(p) || supporting.has(p);
+  const anyNewDeps = files.some((f) => isManifest(f.file.path) && f.file.additions > 0);
+  for (let pass = 0; pass < 2; pass++) {
+    const inStems = /* @__PURE__ */ new Map();
+    for (const f of relatedFiles()) inStems.set(stemOf(f.file.path), f.file.path);
+    for (const f of files) {
+      const p = f.file.path;
+      if (isIn(p)) continue;
+      const s = stemOf(p);
+      if (f.kind === "test" && inStems.has(s)) supporting.set(p, { path: p, why: `Tests for ${inStems.get(s)}`, lines: changed2(f) });
+      else if (f.kind === "lockfile" || isManifest(p) && anyNewDeps) supporting.set(p, { path: p, why: "Dependency files", lines: changed2(f) });
+      else if (f.noise === "generated") supporting.set(p, { path: p, why: "Generated", lines: changed2(f) });
+      else if (/(^|\/)(CHANGELOG|CHANGES|HISTORY)[^/]*$/i.test(p)) supporting.set(p, { path: p, why: "Changelog", lines: changed2(f) });
+      else {
+        const usedBy = relatedFiles().find((x) => importsIn(x).some((m) => stemOf(m) === s));
+        const uses = importsIn(f).map(stemOf).find((m) => inStems.has(m) && m !== "index");
+        if (usedBy) supporting.set(p, { path: p, why: `Used by ${usedBy.file.path}`, lines: changed2(f) });
+        else if (uses && f.kind !== "test") supporting.set(p, { path: p, why: `Uses ${inStems.get(uses)}`, lines: changed2(f) });
+      }
+    }
+  }
+  const unrelated = [];
+  for (const f of files) {
+    const p = f.file.path;
+    if (isIn(p)) continue;
+    unrelated.push({
+      path: p,
+      lines: changed2(f),
+      why: f.noise === "formatting" ? "Only reformatted. Often an editor or formatter, not the task." : f.noise === "rename" ? "Moved or renamed, and the task doesn\u2019t mention it." : f.kind === "test" ? "A test for something the task doesn\u2019t mention." : f.kind === "config" ? "Config the task doesn\u2019t mention." : "Nothing in it matches the task."
+    });
+  }
+  unrelated.sort((a, b) => b.lines - a.lines);
+  const n = unrelated.length;
+  return {
+    related: [...related.values()],
+    supporting: [...supporting.values()],
+    unrelated,
+    words,
+    noMatch: false,
+    headline: n ? `${n} file${n === 1 ? "" : "s"} ${n === 1 ? "doesn\u2019t" : "don\u2019t"} look related to the task.` : "Every changed file looks related to the task."
+  };
+}
+
+// src/node/extras.ts
+var fmt2 = (n) => n.toLocaleString("en-US");
+function formatSplitMarkdown(p) {
+  const out = [`### ${p.worth ? "Could be split" : "No need to split"}`, "", p.reason, ""];
+  if (p.worth)
+    for (const part of p.parts) {
+      out.push(`${part.n}. **${part.title}** (${part.files.length} file${part.files.length === 1 ? "" : "s"}, ${fmt2(part.lines)} lines). ${part.why}`);
+      out.push(`   ${part.files.slice(0, 6).map((f) => `\`${f}\``).join(", ")}${part.files.length > 6 ? ` +${part.files.length - 6} more` : ""}`);
+    }
+  return out.join("\n") + "\n";
+}
+function formatScopeMarkdown(s) {
+  const out = [`### Scope: ${s.headline}`, ""];
+  if (s.unrelated.length) {
+    out.push("Checked against the pull request title and description. These files share no words with it, and nothing related uses them:", "");
+    for (const f of s.unrelated.slice(0, 15)) out.push(`- \`${f.path}\`: ${f.why}`);
+    if (s.unrelated.length > 15) out.push(`- \u2026and ${s.unrelated.length - 15} more`);
+    out.push("", "If they belong here, say why in the description. If not, a separate pull request is easier to review.");
+  }
+  return out.join("\n") + "\n";
+}
+
 // src/node/action.ts
-var VERSION = true ? "1.4.0" : "0.0.0-dev";
+var VERSION = true ? "1.5.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
-var input = (name, fallback = "") => (process.env[`INPUT_${name.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
-var bool = (name, fallback) => {
-  const v = input(name).toLowerCase();
+var input = (name2, fallback = "") => (process.env[`INPUT_${name2.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
+var bool = (name2, fallback) => {
+  const v = input(name2).toLowerCase();
   return v ? v === "true" || v === "yes" || v === "1" : fallback;
 };
 var escapeData = (s) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
@@ -1830,8 +2281,8 @@ var command = (kind, msg, props = {}) => {
   process.stdout.write(`::${kind}${p ? " " + p : ""}::${escapeData(msg)}
 `);
 };
-var setOutput = (name, value) => {
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}
+var setOutput = (name2, value) => {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name2}=${value}
 `);
 };
 async function api(path, token, init = {}) {
@@ -1894,9 +2345,9 @@ async function upsertComment(repo, num, token, body) {
   for (let page = 1; page <= 10 && existing === void 0; page++) {
     const res2 = await api(`/repos/${repo}/issues/${num}/comments?per_page=100&page=${page}`, token);
     if (!res2.ok) throw Object.assign(new Error(`listing comments failed (${res2.status})`), { status: res2.status });
-    const list = await res2.json();
-    existing = list.find((c) => c.body?.includes(MARKER))?.id;
-    if (list.length < 100) break;
+    const list2 = await res2.json();
+    existing = list2.find((c) => c.body?.includes(MARKER))?.id;
+    if (list2.length < 100) break;
   }
   const res = existing ? await api(`/repos/${repo}/issues/comments/${existing}`, token, { method: "PATCH", body: JSON.stringify({ body }) }) : await api(`/repos/${repo}/issues/${num}/comments`, token, { method: "POST", body: JSON.stringify({ body }) });
   if (!res.ok) throw Object.assign(new Error(`posting the comment failed (${res.status})`), { status: res.status });
@@ -1920,14 +2371,33 @@ async function run() {
   const sincePart = await sinceLastReview(repo, pr, diff, config, token).catch(() => "");
   const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
   const isPublic = event.repository?.private === false && server === "https://github.com";
-  const [owner, name] = repo.split("/");
+  const [owner, name2] = repo.split("/");
   const cheats = detectCheats(diff, config);
   const cheatPart = cheats.findings.some((f) => f.severity !== "low") ? "\n" + formatCheatMarkdown(cheats) : "";
-  const body = sincePart + cheatPart + formatMarkdown(r, {
+  const prText = `${pr.title ?? ""}
+${(pr.body ?? "").replace(/<!--[\s\S]*?-->/g, "")}`;
+  const scope = bool("scope", true) ? checkScope(r, prText) : void 0;
+  const scopePart = scope && scope.unrelated.length && scope.words.length >= 4 ? "\n" + formatScopeMarkdown(scope) : "";
+  const plan = bool("split", true) ? planSplit(r) : void 0;
+  const splitPart = plan?.worth ? `
+<details><summary>Too big to review well? A way to split it</summary>
+
+${formatSplitMarkdown(plan)}
+Make the branches locally with \`npx reviewmap split --commands\`.
+</details>
+` : "";
+  const emptyBody = !(pr.body ?? "").replace(/<!--[\s\S]*?-->/g, "").trim();
+  const describePart = bool("describe", true) && emptyBody ? `
+<details><summary>This pull request has no description. Here's a draft</summary>
+
+${describeChanges(r, { credit: false })}
+</details>
+` : "";
+  const body = sincePart + cheatPart + scopePart + formatMarkdown(r, {
     marker: MARKER,
     blobBase: `${server}/${repo}/blob/${pr.head.sha}/`,
-    mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : void 0
-  });
+    mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name2}/${pr.number}` : void 0
+  }) + splitPart + describePart;
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, "") + "\n");
   process.stdout.write(`${LEVEL_LABEL[r.level]}: ${verdict(r)}
 `);
@@ -1953,6 +2423,7 @@ async function run() {
   setOutput("level", r.level);
   setOutput("minutes", String(r.minutes));
   setOutput("files-to-review", String(reviewOrder(r).length));
+  setOutput("out-of-scope", String(scopePart ? scope.unrelated.length : 0));
   setOutput("flags", String(r.files.reduce((n, f) => n + f.findings.length, 0) + r.prFindings.length));
   if (failOn !== "none" && atLeast(r, failOn)) {
     command("error", `Review Map rated this pull request "${LEVEL_LABEL[r.level]}" (${r.level}), which meets fail-on: ${failOn}.`);
