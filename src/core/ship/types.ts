@@ -1,0 +1,68 @@
+/** Types for the launch check: a scan of a whole project (not a diff) for the holes that get apps hacked. */
+
+export type ShipSeverity = 'critical' | 'high' | 'medium' | 'low';
+
+export interface ProjectFile {
+  /** Forward-slash path relative to the project root. */
+  path: string;
+  /** File contents. Empty for files we only know by name (binaries, databases, large files). */
+  text: string;
+  /** Whether git tracks this file. Undefined when we can't tell (a dropped folder). */
+  tracked?: boolean;
+  /** Whether .gitignore covers it. Undefined when we can't tell. */
+  ignored?: boolean;
+}
+
+export interface Project {
+  name: string;
+  files: ProjectFile[];
+  /** True when tracked/untracked is known for every file (the CLI inside a git repo). */
+  gitKnown: boolean;
+  /** Where the files came from: a folder, a GitHub repo (only committed files), or the CLI. */
+  source: 'folder' | 'github' | 'cli' | 'sample';
+}
+
+export interface ShipFinding {
+  check: string;
+  severity: ShipSeverity;
+  title: string;
+  /** What it means, in plain words, for someone who didn't write the code. */
+  what: string;
+  /** Steps a person can follow. */
+  fix: string[];
+  /** A prompt to paste into an AI coding tool. Never contains a secret value. */
+  prompt: string;
+  path?: string;
+  line?: number;
+  /** The line, with any secret masked. */
+  excerpt?: string;
+}
+
+export interface ShipNote {
+  title: string;
+  text: string;
+}
+
+export interface CheckResult {
+  id: string;
+  name: string;
+  /** Plain description of what passing means. */
+  passed: string;
+  status: 'pass' | 'fail' | 'skip';
+  count: number;
+}
+
+export interface ShipReport {
+  project: string;
+  source: Project['source'];
+  findings: ShipFinding[];
+  checks: CheckResult[];
+  /** Things that look scary but are fine (public keys that are meant to be public). */
+  fine: ShipNote[];
+  /** What we couldn't see from the code, and how to check it by hand. */
+  manual: ShipNote[];
+  score: number;
+  verdict: string;
+  stack: string[];
+  scanned: number;
+}

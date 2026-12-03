@@ -24,7 +24,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 /** Trusted, static SVG markup only (icons and charts we build ourselves). */
 export function svg(markup: string): SVGSVGElement {
   const t = document.createElement('template');
-  t.innerHTML = markup.trim();
+  t.innerHTML = markup.trim(); // reviewmap-ignore: only markup written in this codebase
   return t.content.firstElementChild as SVGSVGElement;
 }
 

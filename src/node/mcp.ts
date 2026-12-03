@@ -7,6 +7,8 @@ import { analyze } from '../core/analyze.js';
 import { RULES } from '../core/rules.js';
 import { formatMarkdown } from './format.js';
 import { changes } from './git.js';
+import { runShip } from '../core/ship/index.js';
+import { collectProject, formatShipForAgent } from './ship.js';
 
 interface Request {
   jsonrpc: '2.0';
@@ -18,7 +20,8 @@ interface Request {
 const INSTRUCTIONS =
   'Review Map ranks code changes by how carefully a person should review them, with plain reasons (removed auth checks, ' +
   'destructive migrations, disabled tests, secrets, swallowed errors and more). It is rule-based and fast. ' +
-  'Call review_changes after you finish editing and before you hand work back. Fix what you can, and tell the user about the rest.';
+  'Call review_changes after you finish editing and before you hand work back. Fix what you can, and tell the user about the rest. ' +
+  'Before an app goes live (or when the user asks if it is safe), call check_launch: it finds leaked keys, open databases, unprotected API routes and unverified webhooks, with exact fix instructions.';
 
 const TOOLS = [
   {
@@ -44,6 +47,17 @@ const TOOLS = [
       type: 'object',
       properties: { diff: { type: 'string', description: 'Unified diff text.' } },
       required: ['diff'],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'check_launch',
+    title: 'Launch check',
+    description:
+      'Check a whole project for the security mistakes that get apps hacked or billed: API keys in browser code or public env vars, committed .env files, Supabase tables without Row Level Security, open Firebase rules, API routes without a login check, unverified Stripe webhooks, AI calls from the browser, SQL injection and more. Returns each problem with exact fix instructions. Never returns secret values.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -80,6 +94,8 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
       case 'review_diff':
         if (typeof args.diff !== 'string') return text('Pass the diff text as "diff".', true);
         return review(args.diff, 'the diff');
+      case 'check_launch':
+        return text(formatShipForAgent(runShip(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
       case 'list_rules':
         return text(RULES.map((r) => `- ${r.id} (${r.category}, severity ${r.severity}): ${r.title}. ${r.why}`).join('\n'));
       default:

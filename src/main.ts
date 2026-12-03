@@ -9,6 +9,11 @@ import { RULES, SEVERITY_LABEL } from './core/rules.js';
 import { SAMPLES } from './samples/index.js';
 import { squarify } from './ui/treemap.js';
 import { $, h } from './ui/dom.js';
+import { runShip, type Project, type ShipReport } from './core/ship/index.js';
+import { vibeApp } from './samples/vibeapp.js';
+import { renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
+import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
+import { SITE } from './core/summary.js';
 
 // ---------------------------------------------------------------------------- state
 
@@ -213,6 +218,13 @@ function renderHome() {
         h('div', { className: 'input-card' }, area, h('div', { className: 'input-row' }, go, h('span', { className: 'muted small' }, 'or ', fileBtn, ' · Ctrl+Enter'), fileInput)),
         h('div', { className: 'url-row' }, h('span', { className: 'muted small' }, 'Public GitHub PR'), url, loadBtn),
         h('p', { className: 'fine' }, 'Runs in your browser. No AI and no account. Your code is not uploaded; PR links are downloaded straight from GitHub to this page.'),
+        h(
+          'a',
+          { className: 'ship-callout', href: '#/ship' },
+          h('span', { className: 'label' }, 'New · Launch check'),
+          h('span', { className: 'ship-callout-title' }, 'Is your app safe to put online?'),
+          h('span', { className: 'muted small' }, 'Drop your project folder and find leaked keys, open databases and unprotected routes, with a prompt to fix each one.'),
+        ),
       ),
       h(
         'div',
@@ -465,10 +477,61 @@ function checklistPanel(r: Report): HTMLElement {
   );
 }
 
+// ---------------------------------------------------------------------------- launch check
+
+let shipReport: ShipReport | undefined;
+let shipShareUrl: string | undefined;
+
+const shipDeps: ShipDeps = {
+  copy,
+  onFolder: (list) => void checkProject(fromFileList(list, shipBusy)),
+  onRepo: (url) => {
+    const r = parseRepo(url);
+    if (!r) return toast('Use a link like https://github.com/owner/repo', true);
+    location.hash = `#/ship/gh/${r.owner}/${r.repo}`;
+  },
+  onExample: () => (location.hash = '#/ship/example'),
+};
+
+function shipBusy(text: string) {
+  renderShipHome(app, shipDeps, text);
+}
+
+async function checkProject(loading: Promise<Project>, shareUrl?: string) {
+  shipBusy('Reading your project…');
+  try {
+    const project = await loading;
+    shipBusy(`Checking ${project.files.length} files…`);
+    await new Promise((r) => setTimeout(r, 30));
+    shipReport = runShip(project);
+    shipShareUrl = shareUrl;
+    if (location.hash !== '#/ship/report') history.pushState(null, '', '#/ship/report');
+    renderShip();
+    scrollTo({ top: 0 });
+  } catch (err) {
+    toast(err instanceof Error ? err.message : 'Couldn’t read that project.', true);
+    history.replaceState(null, '', '#/ship');
+    renderShipHome(app, shipDeps);
+  }
+}
+
+function renderShip() {
+  if (!shipReport) return renderShipHome(app, shipDeps);
+  renderShipReport(app, shipReport, { ...shipDeps, shareUrl: shipShareUrl, again: () => (location.hash = '#/ship') });
+}
+
 // ---------------------------------------------------------------------------- routing & keys
 
 function route() {
   const hash = location.hash;
+  document.body.classList.toggle('ship-mode', hash.startsWith('#/ship'));
+  if (hash.startsWith('#/ship')) {
+    const gh = /^#\/ship\/gh\/([\w.-]+)\/([\w.-]+)$/.exec(hash);
+    if (gh) return void checkProject(fromGitHub(`https://github.com/${gh[1]}/${gh[2]}`, shipBusy), `${SITE}${hash}`);
+    if (hash === '#/ship/example') return void checkProject(Promise.resolve(vibeApp()), `${SITE}#/ship/example`);
+    if (hash === '#/ship/report' && shipReport) return renderShip();
+    return renderShipHome(app, shipDeps);
+  }
   const sample = /^#\/sample\/(\w+)/.exec(hash);
   if (sample) {
     const s = SAMPLES.find((x) => x.id === sample[1]);
@@ -513,6 +576,12 @@ addEventListener('dragleave', (e) => {
 addEventListener('drop', (e) => {
   e.preventDefault();
   document.body.classList.remove('dragging');
+  if (location.hash.startsWith('#/ship')) {
+    // Entries must be taken synchronously, inside the drop event.
+    const roots = [...(e.dataTransfer?.items ?? [])].map((i) => i.webkitGetAsEntry()).filter((x): x is FileSystemEntry => !!x);
+    if (roots.length) void checkProject(fromEntries(roots, shipBusy));
+    return;
+  }
   const f = e.dataTransfer?.files?.[0];
   if (f) void loadFile(f);
 });

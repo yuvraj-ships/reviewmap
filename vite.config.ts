@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 
 /**
  * Production Content-Security-Policy. The page may only talk to itself and, when you paste a
- * public PR link, to api.github.com to download that diff. Your code is never sent anywhere.
+ * public PR or repo link, to GitHub to download it. Your code is never sent anywhere.
  */
 function contentSecurityPolicy(): Plugin {
   const csp = [
@@ -11,7 +11,7 @@ function contentSecurityPolicy(): Plugin {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self' data:",
-    "connect-src 'self' https://api.github.com",
+    "connect-src 'self' https://api.github.com https://raw.githubusercontent.com",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

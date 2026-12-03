@@ -1,0 +1,129 @@
+/** The launch check: is this app safe to put on the internet? */
+import { CHECKS, type Ctx, type Scanned } from './checks.js';
+import { detectStack, isDocs, isTest, sideOf } from './project.js';
+import type { Project, ShipFinding, ShipNote, ShipReport, ShipSeverity } from './types.js';
+
+export * from './types.js';
+export { wanted, MAX_FILES, MAX_READ_BYTES } from './project.js';
+
+export const SEVERITY_ORDER: ShipSeverity[] = ['critical', 'high', 'medium', 'low'];
+const IGNORE = /reviewmap-ignore\b/;
+const COST: Record<ShipSeverity, number> = { critical: 30, high: 12, medium: 5, low: 1 };
+
+export const SHIP_LABEL: Record<ShipSeverity, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+
+function dedupeNotes(notes: ShipNote[]): ShipNote[] {
+  const seen = new Set<string>();
+  return notes.filter((n) => (seen.has(n.title) ? false : (seen.add(n.title), true)));
+}
+
+export function verdictOf(findings: ShipFinding[]): string {
+  const n = (s: ShipSeverity) => findings.filter((f) => f.severity === s).length;
+  const blockers = n('critical') + n('high');
+  if (n('critical')) return `Not safe to launch yet. ${blockers} thing${blockers === 1 ? '' : 's'} to fix first.`;
+  if (n('high')) return `Fix ${blockers} thing${blockers === 1 ? '' : 's'} before you launch.`;
+  if (findings.length) return 'Nearly there. Nothing blocks launch, but a few things are worth fixing.';
+  return 'No launch blockers found.';
+}
+
+export function runShip(project: Project): ShipReport {
+  const stack = detectStack(project.files);
+  const files: Scanned[] = project.files.map((f) => ({
+    path: f.path,
+    text: f.text,
+    lines: f.text ? f.text.split(/\r?\n/) : [],
+    side: sideOf(f.path, f.text, stack),
+    tracked: f.tracked,
+    ignored: f.ignored,
+    test: isTest(f.path),
+    docs: isDocs(f.path),
+  }));
+  const ctx: Ctx = { project, stack, files, fine: [], manual: [] };
+
+  // "// reviewmap-ignore: reason" on the line, or the line above, silences that line.
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const ignoredLine = (f: ShipFinding) => {
+    const file = f.path ? byPath.get(f.path) : undefined;
+    if (!file || !f.line) return false;
+    return IGNORE.test(file.lines[f.line - 1] ?? '') || IGNORE.test(file.lines[f.line - 2] ?? '');
+  };
+
+  const findings: ShipFinding[] = [];
+  const checks = CHECKS.map((check) => {
+    if (check.applies && !check.applies(ctx)) return { id: check.id, name: check.name, passed: check.passed, status: 'skip' as const, count: 0 };
+    const found = check.run(ctx).filter((f) => !ignoredLine(f));
+    findings.push(...found);
+    return { id: check.id, name: check.name, passed: check.passed, status: found.length ? ('fail' as const) : ('pass' as const), count: found.length };
+  });
+
+  // The same problem on several lines of one file is one thing to fix: keep the first, list the rest.
+  const grouped = new Map<string, { first: ShipFinding; lines: number[] }>();
+  for (const f of findings) {
+    const key = `${f.check}|${f.title}|${f.path ?? ''}`;
+    const g = grouped.get(key);
+    if (g) {
+      if (f.line) g.lines.push(f.line);
+    } else grouped.set(key, { first: f, lines: [] });
+  }
+  findings.length = 0;
+  for (const { first, lines } of grouped.values()) {
+    if (lines.length) first.what += ` The same thing appears on line${lines.length === 1 ? '' : 's'} ${lines.slice(0, 8).join(', ')}${lines.length > 8 ? ` and ${lines.length - 8} more` : ''} of this file.`;
+    if (lines.length) first.prompt += ` The same problem is also on line${lines.length === 1 ? '' : 's'} ${lines.join(', ')} of that file; fix those too.`;
+    findings.push(first);
+  }
+  for (const c of checks) if (c.status === 'fail') c.count = findings.filter((f) => f.check === c.id).length;
+
+  findings.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || (a.path ?? '').localeCompare(b.path ?? '') || (a.line ?? 0) - (b.line ?? 0));
+
+  if (stack.next || stack.spa || stack.mobile) {
+    ctx.manual.push({
+      title: 'Check the variables in your hosting dashboard',
+      text: 'Variables set in Vercel, Netlify or Expo aren’t in your code, so we can’t see them. Any secret you put in a NEXT_PUBLIC_, VITE_ or EXPO_PUBLIC_ variable there is public.',
+    });
+  }
+  if (stack.ai) {
+    ctx.manual.push({ title: 'Set a spending limit with your AI provider', text: 'A monthly budget cap in the OpenAI, Anthropic or Google dashboard turns a leaked key or a runaway loop into a small bill instead of a huge one.' });
+  }
+  if (project.source === 'github') {
+    ctx.manual.push({ title: 'Only committed files were checked', text: 'Files that aren’t in the GitHub repo (your local .env, settings in your hosting dashboard) weren’t checked. Run npx reviewmap ship in the project folder for the full picture.' });
+  }
+
+  const score = Math.max(0, 100 - findings.reduce((s, f) => s + COST[f.severity], 0));
+  return {
+    project: project.name,
+    source: project.source,
+    findings,
+    checks,
+    fine: dedupeNotes(ctx.fine),
+    manual: dedupeNotes(ctx.manual),
+    score,
+    verdict: verdictOf(findings),
+    stack: stack.names,
+    scanned: files.length,
+  };
+}
+
+/** One prompt that hands every fix to an AI coding tool, most important first. */
+export function allFixesPrompt(r: ShipReport, max = 25): string {
+  const list = r.findings.slice(0, max);
+  if (!list.length) return 'A launch check of my app found no security problems. Please double-check that every API route that changes data checks the logged-in user, and that no secret is in browser code.';
+  return [
+    `I'm about to launch my app${r.stack.length ? ` (${r.stack.join(', ')})` : ''}. A security check found ${r.findings.length} problem${r.findings.length === 1 ? '' : 's'}. Please fix them one at a time, most important first. Keep the app working, don't add new features, and after each fix tell me in one line what you changed.`,
+    '',
+    ...list.map((f, i) => `## ${i + 1}. ${f.title} (${SHIP_LABEL[f.severity]})\n${f.prompt}\n`),
+    r.findings.length > max ? `\n(There are ${r.findings.length - max} more smaller issues. I'll send them after these are fixed.)` : '',
+    '',
+    'When you are done, list every key or password I need to rotate myself, and where to do it. Never print secret values.',
+  ]
+    .join('\n')
+    .trim();
+}
+
+/** A share-friendly summary. Never includes paths, secrets or code. */
+export function shareText(r: ShipReport, url: string): string {
+  const n = (s: ShipSeverity) => r.findings.filter((f) => f.severity === s).length;
+  const counts = SEVERITY_ORDER.filter((s) => n(s)).map((s) => `${n(s)} ${s}`);
+  return r.findings.length
+    ? `I ran a free launch check on my app: ${r.score}/100, ${counts.join(', ')}. It explains each problem and gives a prompt to fix it with AI. Runs in your browser, nothing uploaded: ${url}`
+    : `My app passed a free launch check: ${r.score}/100, no launch blockers. It looks for leaked keys, open databases, unprotected API routes and more. Runs in your browser: ${url}`;
+}

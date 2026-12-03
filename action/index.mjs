@@ -1055,7 +1055,7 @@ function formatSarif(r, version) {
 }
 
 // src/node/action.ts
-var VERSION = true ? "1.0.0" : "0.0.0-dev";
+var VERSION = true ? "1.1.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name, fallback = "") => (process.env[`INPUT_${name.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name, fallback) => {

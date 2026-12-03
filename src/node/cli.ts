@@ -6,6 +6,8 @@ import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
 import { changes, fetchPullRequest, type Changes } from './git.js';
 import { serve } from './mcp.js';
+import { allFixesPrompt, runShip, type ShipSeverity } from '../core/ship/index.js';
+import { collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -20,6 +22,7 @@ Usage
   reviewmap changes.diff       read a diff or .patch file
   git show | reviewmap -       read a diff from stdin
   reviewmap --pr <url>         a GitHub pull request (set GITHUB_TOKEN for private repos)
+  reviewmap ship [folder]      launch check: is this app safe to put online?
   reviewmap mcp                start the MCP server for coding agents
 
 Options
@@ -32,6 +35,13 @@ Options
   -v, --version
 
 Pre-push hook:  npx reviewmap --fail-on critical
+
+Launch check options (reviewmap ship)
+  -f, --format <name>    text (default), markdown, json, or prompt (one prompt to fix
+                         everything with an AI coding tool)
+      --fail-on <level>  exit with code 1 if anything is at this level or above:
+                         low, medium, high or critical
+  -a, --all              show every problem, not just the first 15
 `;
 
 const LEVELS: Level[] = ['low', 'medium', 'high', 'critical'];
@@ -46,6 +56,7 @@ async function main(argv: string[]): Promise<number> {
     serve(VERSION);
     return -1; // keep running
   }
+  if (argv[0] === 'ship') return ship(argv.slice(1));
 
   const { values, positionals } = parseArgs({
     args: argv,
@@ -110,6 +121,42 @@ async function main(argv: string[]): Promise<number> {
 }
 
 class UsageError extends Error {}
+
+const SHIP_LEVELS: ShipSeverity[] = ['low', 'medium', 'high', 'critical'];
+
+function ship(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      format: { type: 'string', short: 'f', default: 'text' },
+      'fail-on': { type: 'string' },
+      all: { type: 'boolean', short: 'a' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const format = values.format!;
+  if (!['text', 'markdown', 'json', 'prompt'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json or prompt.`);
+  const failOn = values['fail-on'] as ShipSeverity | undefined;
+  if (failOn && !SHIP_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use ${SHIP_LEVELS.join(', ')}.`);
+  if (positionals.length > 1) throw new UsageError('Give one folder at most.');
+
+  const r = runShip(collectProject(positionals[0] ?? '.'));
+  const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+  if (format === 'json') process.stdout.write(shipJson(r));
+  else if (format === 'markdown') process.stdout.write(formatShipMarkdown(r));
+  else if (format === 'prompt') process.stdout.write(allFixesPrompt(r) + '\n');
+  else process.stdout.write(formatShipText(r, { color, all: values.all }));
+
+  if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;
+  return 0;
+}
 
 main(process.argv.slice(2)).then(
   (code) => {

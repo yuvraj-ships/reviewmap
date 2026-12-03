@@ -160,6 +160,7 @@ describe('false positives stay quiet', () => {
     expect(one(path, line).filter((r) => !['time-zone', 'regex-change'].includes(r))).toEqual([]);
   });
   it('still catches a real key', () => {
+    // reviewmap-ignore: a made-up key to test detection
     expect(one('src/d.ts', "const key = 'AKIAIOSFODNN7EXAMPLQ';")).toContain('secret-in-code');
   });
 });

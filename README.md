@@ -6,7 +6,9 @@ Review Map ranks every change in a pull request by risk and tells you why: a rem
 a migration that drops a column, a test someone switched off, a secret in the code. No AI, no account,
 and your code isn't uploaded anywhere.
 
-**[Try it in the browser](https://yuvraj-ships.github.io/reviewmap/)** · [See a sample report](https://yuvraj-ships.github.io/reviewmap/#/sample/refund)
+It also has a **launch check**: drop your whole project and find out if it's safe to put online.
+
+**[Try it in the browser](https://yuvraj-ships.github.io/reviewmap/)** · [Launch check](https://yuvraj-ships.github.io/reviewmap/#/ship) · [Example launch report](https://yuvraj-ships.github.io/reviewmap/#/ship/example)
 
 [![CI](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml/badge.svg)](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/reviewmap?color=ffd60a)](https://www.npmjs.com/package/reviewmap)
@@ -17,6 +19,33 @@ and your code isn't uploaded anywhere.
 Code now gets written faster than people can review it. In 2026 surveys, 38% of developers say AI-written code is harder
 to review than a colleague's, and 38% of reviewers say they don't know which changes need a closer look.
 Review Map answers one question: where should I spend my attention?
+
+## Launch check: is your app safe to put online?
+
+Built your app with Lovable, Bolt, Cursor, Claude or by hand? The launch check reads the whole project and finds
+the mistakes behind most "my app got hacked" and "my API bill is $4,000" stories:
+
+- **Leaked keys.** OpenAI, Anthropic, Stripe, Supabase, AWS, GitHub and 15 more, in code or in public env vars like `NEXT_PUBLIC_` and `VITE_`
+- **.env files** committed to git, or not covered by .gitignore
+- **Open databases.** Supabase tables without Row Level Security, policies that let anyone write, Firebase rules left in test mode
+- **Unprotected API routes** that change data, send email or call paid AI with no login check
+- **Fake payments.** Stripe webhooks that don't check the signature
+- **Surprise AI bills.** AI calls from the browser, AI routes with no rate limit
+- **Injection, logins and settings.** SQL built from user input, raw HTML, hard-coded passwords, browser-only admin checks, debug mode, open CORS
+- **Data in the wrong place.** Database files, dumps and private keys in the repo or in a public folder
+
+Every problem is explained in plain words, with steps to fix it and **a prompt you can paste into your AI tool**.
+One button copies a single prompt that fixes everything, most important first. Secret values are always masked.
+
+Three ways to run it:
+
+- **In the browser:** [drop your project folder](https://yuvraj-ships.github.io/reviewmap/#/ship) or paste a public GitHub repo link. Nothing is uploaded.
+- **In a terminal:** `npx reviewmap ship` (add `--format prompt` to get the fix-everything prompt, or `--fail-on high` for CI)
+- **From your coding agent:** the MCP server's `check_launch` tool
+
+It also knows what *looks* scary but is fine, like the Supabase anon key or the Firebase web API key, and tells you
+what it can't see (like the variables in your hosting dashboard) so you can check those by hand.
+To silence a line on purpose, add a comment with `reviewmap-ignore` and a reason on that line or the line above.
 
 ## Five ways to use it
 
@@ -83,6 +112,7 @@ npx reviewmap --staged           # only what's staged
 npx reviewmap --base v1.2.0      # compare with any branch, tag or commit
 git show | npx reviewmap -       # any diff on stdin
 npx reviewmap --pr https://github.com/owner/repo/pull/123
+npx reviewmap ship               # launch check for the whole project
 ```
 
 `--format markdown|json|sarif` changes the output. `--fail-on high` exits with code 1 when the change reaches that level,
@@ -108,7 +138,7 @@ For Cursor, VS Code and other clients, add this to their MCP config:
 { "mcpServers": { "reviewmap": { "command": "npx", "args": ["-y", "reviewmap", "mcp"] } } }
 ```
 
-Tools: `review_changes` (the current repo, like the CLI), `review_diff` (any diff text) and `list_rules`.
+Tools: `review_changes` (the current repo, like the CLI), `review_diff` (any diff text), `check_launch` (the launch check for the whole project) and `list_rules`.
 
 ### Browser extension
 
@@ -137,8 +167,8 @@ everywhere: the web app, the Action, the CLI and the MCP server share one engine
 
 ## Privacy
 
-The web app runs in your browser. Its Content-Security-Policy only allows connections to itself and api.github.com
-(for PR links), so your code can't be sent anywhere else. The CLI and MCP server only call GitHub when you pass `--pr`.
+The web app runs in your browser. Its Content-Security-Policy only allows connections to itself and GitHub
+(for PR and repo links), so your code can't be sent anywhere else. The CLI and MCP server only call GitHub when you pass `--pr`.
 The Action talks only to the GitHub API of your own repository.
 
 ## Develop
