@@ -2,6 +2,9 @@
 
 export type ShipSeverity = 'critical' | 'high' | 'medium' | 'low';
 
+/** How sure the check is. sure: the code plainly does it. likely: very probably, read the line. maybe: depends on things we can't see. */
+export type Confidence = 'sure' | 'likely' | 'maybe';
+
 export interface ProjectFile {
   /** Forward-slash path relative to the project root. */
   path: string;
@@ -36,6 +39,16 @@ export interface ShipFinding {
   line?: number;
   /** The line, with any secret masked. */
   excerpt?: string;
+  confidence?: Confidence;
+}
+
+/** A finding someone marked as fine, with their reason. */
+export interface AllowedFinding {
+  check: string;
+  title: string;
+  path?: string;
+  line?: number;
+  reason: string;
 }
 
 export interface ShipNote {
@@ -61,6 +74,8 @@ export interface ShipReport {
   fine: ShipNote[];
   /** What we couldn't see from the code, and how to check it by hand. */
   manual: ShipNote[];
+  /** Findings marked as fine in .reviewmap.json (or in the browser). They don't count against the score. */
+  allowed: AllowedFinding[];
   score: number;
   verdict: string;
   stack: string[];

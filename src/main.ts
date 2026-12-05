@@ -9,7 +9,7 @@ import { RULES, SEVERITY_LABEL } from './core/rules.js';
 import { SAMPLES } from './samples/index.js';
 import { squarify } from './ui/treemap.js';
 import { $, h } from './ui/dom.js';
-import { checkRegistries, runShip, type Project, type ShipReport } from './core/ship/index.js';
+import { checkRegistries, findingKey, markFine, runShip, unmarkFine, type Project, type ShipFinding, type ShipReport } from './core/ship/index.js';
 import { vibeApp } from './samples/vibeapp.js';
 import { renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
 import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
@@ -635,6 +635,27 @@ function checklistPanel(r: Report): HTMLElement {
 
 let shipReport: ShipReport | undefined;
 let shipShareUrl: string | undefined;
+/** Every finding as first found, so a "this is fine" can be undone. */
+let shipOriginal: ShipFinding[] = [];
+
+const FINE_REASON = 'Checked by hand and marked as fine.';
+const fineStoreKey = (r: ShipReport) => `reviewmap.fine.${r.source}.${r.project}`;
+function loadFine(r: ShipReport): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(fineStoreKey(r)) ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveFine(r: ShipReport, keys: string[]) {
+  try {
+    if (keys.length) localStorage.setItem(fineStoreKey(r), JSON.stringify(keys));
+    else localStorage.removeItem(fineStoreKey(r));
+  } catch {
+    /* private mode: marks last until the page closes */
+  }
+}
 
 const shipDeps: ShipDeps = {
   copy,
@@ -661,6 +682,9 @@ async function checkProject(loading: Promise<Project>, shareUrl?: string) {
       progress: (done, total) => done % 5 === 0 && shipBusy(`Asking npm and PyPI about ${total} package names… ${done}/${total}`),
     });
     shipShareUrl = shareUrl;
+    shipOriginal = [...shipReport.findings];
+    const marked = loadFine(shipReport);
+    if (marked.length) markFine(shipReport, marked.map((key) => ({ key, reason: FINE_REASON })));
     if (location.hash !== '#/ship/report') history.pushState(null, '', '#/ship/report');
     renderShip();
     scrollTo({ top: 0 });
@@ -673,7 +697,26 @@ async function checkProject(loading: Promise<Project>, shareUrl?: string) {
 
 function renderShip() {
   if (!shipReport) return renderShipHome(app, shipDeps);
-  renderShipReport(app, shipReport, { ...shipDeps, shareUrl: shipShareUrl, again: () => (location.hash = '#/ship') });
+  const r = shipReport;
+  const marked = loadFine(r).filter((k) => shipOriginal.some((f) => findingKey(f) === k));
+  renderShipReport(app, r, {
+    ...shipDeps,
+    shareUrl: shipShareUrl,
+    again: () => (location.hash = '#/ship'),
+    markedHere: new Set(marked),
+    onFine: (f) => {
+      const key = findingKey(f);
+      saveFine(r, [...new Set([...marked, key])]);
+      markFine(r, [{ key, reason: FINE_REASON }]);
+      renderShip();
+      toast('Marked as fine. It no longer counts against the score.');
+    },
+    onUnfine: (key) => {
+      saveFine(r, marked.filter((k) => k !== key));
+      unmarkFine(r, [key], shipOriginal);
+      renderShip();
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------- did the AI cheat?

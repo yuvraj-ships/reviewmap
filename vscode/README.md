@@ -16,7 +16,9 @@ Rule-based, no AI, and nothing leaves your machine.
 - **Did it stay on task?** Paste what the change was meant to do and it lists files that don't look related.
 - **Write a PR description** from the diff, and **split a big change** into smaller pull requests with the git commands to do it.
 - **Launch check.** Leaked keys, open Supabase or Firebase rules, API routes with no login check, unverified webhooks,
-  made-up packages and surprise-bill code, with fix steps.
+  prices taken from the browser, records anyone can open by changing an ID, made-up packages and surprise-bill code,
+  with fix steps and how sure each one is. Checked one and it’s fine? Use the quick fix on the line to mark it in
+  `.reviewmap.json` with a reason.
 - **Since my last review.** Mark what you've reviewed and later see only what changed after that. Rebases don't count as changes.
 - **Seatbelt for Claude Code.** One command adds hooks that stop dangerous commands and send the agent back if it cheats.
 
@@ -36,6 +38,7 @@ All under **Review Map** in the command palette:
 | Copy review checklist | Markdown for the PR |
 | Mark as reviewed / Show only changes since my last review | |
 | Launch check | Is this app safe to put online? |
+| Mark a launch check problem as fine | Saves it in `.reviewmap.json` with your reason |
 | Add the seatbelt for Claude Code | Writes `.claude/settings.json` after you confirm |
 
 ## Settings

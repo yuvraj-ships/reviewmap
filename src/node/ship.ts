@@ -2,7 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
-import { MAX_FILES, MAX_READ_BYTES, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, wanted, type Project, type ProjectFile, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
+import { existsSync, writeFileSync } from 'node:fs';
+import { CONFIDENCE_LABEL, MAX_FILES, MAX_READ_BYTES, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, confidenceOf, wanted, type Project, type ProjectFile, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
+import { CONFIG_FILE, type AllowRule, type Config } from '../core/config.js';
 import { SITE } from '../core/summary.js';
 
 function gitList(dir: string, args: string[]): string[] | undefined {
@@ -121,9 +123,9 @@ export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean
   out.push(`${bold(`Score ${r.score}/100`)}${r.findings.length ? dim(' · ' + SEVERITY_ORDER.filter((s) => n(s)).map((s) => `${n(s)} ${s}`).join(' · ')) : ''}`);
 
   const shown = o.all ? r.findings : r.findings.slice(0, 15);
-  for (const f of shown) {
+  for (const [i, f] of shown.entries()) {
     out.push('');
-    out.push(`${sev[f.severity](` ${SHIP_LABEL[f.severity].toUpperCase()} `)} ${bold(f.title)}`);
+    out.push(`${dim(`${i + 1}.`)} ${sev[f.severity](` ${SHIP_LABEL[f.severity].toUpperCase()} `)} ${bold(f.title)} ${dim(`· ${CONFIDENCE_LABEL[confidenceOf(f)].toLowerCase()}`)}`);
     if (f.path) out.push(dim(`   ${f.path}${f.line ? `:${f.line}` : ''}`));
     if (f.excerpt) out.push(dim(`   │ ${f.excerpt}`));
     out.push(wrap(f.what, 88, '   '));
@@ -136,6 +138,10 @@ export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean
     out.push('', bold('Passed'));
     for (const c of passed) out.push(`   ${green('✓')} ${c.name}`);
   }
+  if (r.allowed.length) {
+    out.push('', bold(`Marked as fine (${r.allowed.length})`));
+    for (const a of r.allowed) out.push(wrap(`${a.title}${a.path ? ` (${a.path})` : ''}: ${a.reason}`, 88, '   '));
+  }
   if (r.fine.length) {
     out.push('', bold('Looks scary, but it’s fine'));
     for (const n of r.fine) out.push(wrap(`${n.title}: ${n.text}`, 88, '   '));
@@ -146,6 +152,7 @@ export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean
   }
   if (r.findings.length) {
     out.push('', `${bold('Fix it with AI:')} run ${bold('npx reviewmap ship --format prompt')} and paste the result into Claude, Cursor or Lovable.`);
+    out.push(`${bold('Checked one and it’s fine?')} run ${bold('npx reviewmap ship --fine 1 --reason "why"')} (use its number). It goes in ${CONFIG_FILE}.`);
   }
   out.push(dim(`Rule-based, nothing uploaded. ${SITE}#/ship`));
   return out.join('\n') + '\n';
@@ -154,12 +161,13 @@ export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean
 export function formatShipMarkdown(r: ShipReport): string {
   const out: string[] = [`### Launch check: ${r.verdict}`, '', `**Score ${r.score}/100** · ${r.scanned} files checked${r.stack.length ? ` · ${r.stack.join(', ')}` : ''}`, ''];
   for (const f of r.findings) {
-    out.push(`#### ${SHIP_LABEL[f.severity]}: ${f.title}`);
+    out.push(`#### ${SHIP_LABEL[f.severity]}: ${f.title} (${CONFIDENCE_LABEL[confidenceOf(f)].toLowerCase()})`);
     if (f.path) out.push(`\`${f.path}${f.line ? `:${f.line}` : ''}\``);
     out.push('', f.what, '', ...f.fix.map((s, i) => `${i + 1}. ${s}`), '', '<details><summary>Prompt for your AI</summary>', '', '```text', f.prompt, '```', '</details>', '');
   }
   const passed = r.checks.filter((c) => c.status === 'pass');
   if (passed.length) out.push('**Passed:** ' + passed.map((c) => c.name).join(' · '), '');
+  if (r.allowed.length) out.push('**Marked as fine:**', ...r.allowed.map((a) => `- ${a.title}${a.path ? ` (\`${a.path}\`)` : ''}: ${a.reason}`), '');
   if (r.fine.length) out.push('**Looks scary, but it’s fine:**', ...r.fine.map((n) => `- ${n.title}: ${n.text}`), '');
   if (r.manual.length) out.push('**Check by hand:**', ...r.manual.map((n) => `- ${n.title}. ${n.text}`), '');
   return out.join('\n').trimEnd() + '\n';
@@ -181,4 +189,29 @@ export function formatShipForAgent(r: ShipReport): string {
 
 export function shipJson(r: ShipReport): string {
   return JSON.stringify(r, null, 2) + '\n';
+}
+
+/** The .reviewmap.json rule that marks this finding as fine: the check, in this file, with this title. */
+export function allowRuleFor(f: ShipFinding, reason: string): AllowRule {
+  return { check: f.check, ...(f.path && !/^https?:/.test(f.path) ? { path: f.path } : {}), title: f.title.replace(/`/g, ''), reason };
+}
+
+/** Add a rule to the project's .reviewmap.json, creating it if needed. Other settings are kept. */
+export function addAllowRule(dir: string, rule: AllowRule): string {
+  const file = join(resolve(dir), CONFIG_FILE);
+  let config: Config = {};
+  if (existsSync(file)) {
+    const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    try {
+      config = text.trim() ? (JSON.parse(text) as Config) : {};
+    } catch {
+      throw new Error(`${CONFIG_FILE} isn’t valid JSON, so it wasn’t changed. Fix it and try again.`);
+    }
+  }
+  const allow = (config.allow ??= []);
+  const same = allow.findIndex((a) => a.check === rule.check && a.path === rule.path && a.title === rule.title);
+  if (same >= 0) allow[same] = rule;
+  else allow.push(rule);
+  writeFileSync(file, JSON.stringify(config, null, 2) + '\n');
+  return file;
 }

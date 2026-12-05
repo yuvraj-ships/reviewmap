@@ -61,6 +61,52 @@ Only use it on sites you own.
 The [launch check page](https://yuvraj-ships.github.io/reviewmap/#/ship) lists the 14 things people try on a new app
 the day it goes online, and which check covers each one.
 
+### How sure it is, and "this is fine"
+
+Rules read code; they can't run it. So every problem says how sure it is:
+
+- **Certain:** the code plainly does it (a Stripe secret key in the code, a table with Row Level Security off).
+- **Likely:** very probably a problem. Read the line to be sure.
+- **Worth a look:** depends on code or settings it can't see (a check in your middleware, HTML that may be cleaned elsewhere).
+
+When you've checked one and it's fine, mark it, with a reason, so it stops counting against your score and the next person knows why:
+
+- **Web:** click **It's fine** on the problem. It's remembered in that browser, and **Copy for .reviewmap.json** gives you the lines to commit.
+- **Terminal:** `npx reviewmap ship --fine 3 --reason "prices are looked up again in priceOf()"` marks problem 3 in `.reviewmap.json`.
+- **VS Code:** use the quick fix (the light bulb) on the line.
+
+Marked problems are listed under "Marked as fine" in every report, so nothing is hidden silently.
+
+### Badge
+
+`npx reviewmap ship --format badge` (or **Copy badge** on the web report) gives you Markdown for your README:
+
+[![Launch check: passed 100/100](https://img.shields.io/badge/launch_check-passed_100%2F100-brightgreen)](https://yuvraj-ships.github.io/reviewmap/#/ship)
+
+It shows what the check found when you ran it. It isn't a guarantee, and it doesn't update by itself.
+
+### Block a deploy that isn't safe
+
+Run the launch check before your build, so a leaked key or an open database stops the deploy instead of reaching users.
+
+**Vercel or Netlify:** set the build command to
+
+```bash
+npx reviewmap ship --offline --fail-on critical && npm run build
+```
+
+**GitHub Actions:**
+
+```yaml
+- uses: actions/checkout@v4
+- uses: actions/setup-node@v4
+  with: { node-version: 22 }
+- run: npx reviewmap ship --fail-on high
+```
+
+`--fail-on` takes `low`, `medium`, `high` or `critical`. Problems marked as fine in `.reviewmap.json` don't count.
+Add `--url https://your-site.com` to a job that runs after the deploy to check the live site too.
+
 It also knows what *looks* scary but is fine, like the Supabase anon key or the Firebase web API key, and tells you
 what it can't see (like the variables in your hosting dashboard) so you can check those by hand.
 To silence a line on purpose, add a comment with `reviewmap-ignore` and a reason on that line or the line above.
@@ -172,7 +218,7 @@ and the command palette has the scope check, PR description, split plan, checkli
 the launch check and the Claude Code seatbelt. It updates when you save. See [vscode/](vscode/).
 
 To try it before it's on the Marketplace, build it with `npm run package:vscode` and run
-`code --install-extension vscode/reviewmap-0.1.0.vsix`.
+`code --install-extension vscode/reviewmap-0.2.0.vsix`.
 
 ### GitHub Action
 
@@ -284,6 +330,9 @@ Put a `.reviewmap.json` in the root of your repo. Every part is optional.
       "paths": ["src/routes/**"],
       "severity": "high"
     }
+  ],
+  "allow": [
+    { "check": "money", "path": "app/api/checkout/route.ts", "reason": "Prices are looked up again in priceOf()" }
   ]
 }
 ```
@@ -294,6 +343,7 @@ Put a `.reviewmap.json` in the root of your repo. Every part is optional.
 | `rules` | Turn a check `off`, or set it to `low`, `medium`, `high` or `critical`. Works for review checks, "Did the AI cheat?" and the launch check. |
 | `watch` | Paths your team cares about. Any change there is rated at least this level. |
 | `custom` | Your own checks: a regular expression tested on each added line (`"on": "del"` for removed lines), optionally only in some `paths`. |
+| `allow` | Launch check problems you've checked and marked as fine: a `check` id, optionally a `path` (pattern) and part of the `title`, and a `reason` (required). |
 
 Rule ids are in [`src/core/rules.ts`](src/core/rules.ts) and [`src/core/cheat.ts`](src/core/cheat.ts), and every finding shows its id in `--format json`. Mistakes in the file are
 reported as warnings and the rest still applies. The CLI, MCP server, Action and web app all read it.
@@ -338,10 +388,13 @@ npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 
 ## Next
 
-- [x] Custom rules and weights per repo (`.reviewmap.json`)
-- [x] "What changed since my last review"
+- [ ] A Next.js + Supabase + Stripe pack: Supabase views that skip Row Level Security, secrets compared in a way that leaks timing, trusting `X-Forwarded-For`, and more
+- [ ] Fix patches: a ready-made change for the common problems, not just a prompt
+- [ ] A rough monthly bill estimate for AI and cloud calls
+- [ ] "Will it break?": slow networks, a phone going to sleep mid-request, a double-tapped pay button
 - [ ] Share a report by link, with nothing uploaded
-- [ ] More rule packs for specific languages and frameworks
+
+Ideas and bug reports are welcome in [issues](https://github.com/yuvraj-ships/reviewmap/issues).
 
 ## About
 

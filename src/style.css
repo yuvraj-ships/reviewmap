@@ -1274,6 +1274,27 @@ body.dragging.ship-mode .drop-zone,
   white-space: pre-wrap;
   word-break: break-all;
 }
+.conf {
+  margin-left: auto;
+  align-self: center;
+  font: 600 0.7rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: help;
+}
+.conf-sure {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.conf-maybe {
+  border-style: dashed;
+  color: var(--faint);
+}
 .issue-head h3 code,
 .issue-what code {
   font: 0.88em var(--mono);

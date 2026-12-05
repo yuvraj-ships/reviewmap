@@ -5,22 +5,22 @@
  */
 import * as vscode from 'vscode';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { analyze, checklistMarkdown } from '../../src/core/analyze.js';
 import { detectCheats, cheatPrompt, type CheatReport } from '../../src/core/cheat.js';
 import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../../src/core/config.js';
 import { describeChanges, suggestTitle } from '../../src/core/describe.js';
 import { sinceReview } from '../../src/core/interdiff.js';
 import { checkScope, scopePrompt } from '../../src/core/scope.js';
-import { checkRegistries, runShip, allFixesPrompt } from '../../src/core/ship/index.js';
+import { checkRegistries, runShip, allFixesPrompt, type ShipFinding } from '../../src/core/ship/index.js';
 import { planSplit, splitCommands } from '../../src/core/split.js';
 import { noiseText, reviewOrder } from '../../src/core/summary.js';
 import type { FileReport, Finding, Level, Report } from '../../src/core/types.js';
 import { formatScopeMarkdown, formatSplitMarkdown } from '../../src/node/extras.js';
 import { changes, currentBranch, defaultBase, lastReviewed, markReviewed, patchAt, repoRoot } from '../../src/node/git.js';
 import { formatCheatMarkdown, installHooks, settingsPath } from '../../src/node/seatbelt.js';
-import { collectProject, formatShipMarkdown } from '../../src/node/ship.js';
-import { cheatNotes, mergeNotes, reviewKey, reviewNotes, shipNotes, statusText, type LineNote, type MinSetting } from './model.js';
+import { addAllowRule, allowRuleFor, collectProject, formatShipMarkdown } from '../../src/node/ship.js';
+import { cheatNotes, mergeNotes, reviewKey, reviewNotes, shipFindingsIn, shipNotes, statusText, type LineNote, type MinSetting } from './model.js';
 
 const LEVEL_LABEL: Record<Level, string> = { critical: 'Critical', high: 'Careful', medium: 'Look', low: 'Glance', skip: 'Skip' };
 const LEVEL_COLOR: Record<Level, string> = { critical: 'charts.red', high: 'charts.orange', medium: 'charts.yellow', low: 'charts.blue', skip: 'disabledForeground' };
@@ -383,6 +383,58 @@ export function activate(ctx: vscode.ExtensionContext): void {
     await showMarkdown(`${formatSplitMarkdown(plan)}${plan.worth ? `\n#### Make the branches\n\nCommit your work first. Then:\n\n\`\`\`sh\n${splitCommands(plan, base, head)}\n\`\`\`\n` : ''}`);
   });
 
+  /** The last launch check, so its squiggles can be marked as fine. */
+  let shipLast: { root: string; findings: ShipFinding[] } | undefined;
+  const LAUNCH_SOURCE = 'Review Map launch check';
+  const showShip = () => {
+    if (!shipLast) return launch.clear();
+    const prevRoot = state.root;
+    state.root = shipLast.root;
+    toDiagnostics(launch, shipNotes({ findings: shipLast.findings } as Parameters<typeof shipNotes>[0]), LAUNCH_SOURCE);
+    state.root = prevRoot ?? shipLast.root;
+  };
+
+  ctx.subscriptions.push(
+    vscode.languages.registerCodeActionsProvider(
+      { scheme: 'file' },
+      {
+        provideCodeActions(doc, range, context) {
+          if (!shipLast) return [];
+          const rel = relative(shipLast.root, doc.uri.fsPath).split('\\').join('/');
+          return shipFindingsIn(shipLast.findings, rel, range.start.line + 1, range.end.line + 1).map((f) => {
+            const action = new vscode.CodeAction(`Review Map: “${f.title.replace(/`/g, '')}” is fine…`, vscode.CodeActionKind.QuickFix);
+            action.diagnostics = context.diagnostics.filter((d) => d.source === LAUNCH_SOURCE && d.code === f.check);
+            action.command = { command: 'reviewmap.markFine', title: 'This is fine', arguments: [f] };
+            return action;
+          });
+        },
+      },
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+    ),
+  );
+
+  command('reviewmap.markFine', async (f?: ShipFinding) => {
+    if (!shipLast) return void vscode.window.showInformationMessage('Run the launch check first.');
+    if (!f) {
+      const pick = await vscode.window.showQuickPick(
+        shipLast.findings.map((x) => ({ label: x.title.replace(/`/g, ''), description: x.path ? `${x.path}${x.line ? `:${x.line}` : ''}` : '', f: x })),
+        { placeHolder: 'Which launch check problem is fine?' },
+      );
+      if (!pick) return;
+      f = pick.f;
+    }
+    const reason = await vscode.window.showInputBox({ prompt: `Why is “${f.title.replace(/`/g, '')}” fine? This goes in .reviewmap.json so the next person knows.`, placeHolder: 'For example: prices are looked up again in priceOf()', validateInput: (v) => (v.trim() ? undefined : 'Give a short reason.') });
+    if (!reason) return;
+    try {
+      addAllowRule(shipLast.root, allowRuleFor(f, reason.trim()));
+    } catch (err) {
+      return void vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+    shipLast.findings = shipLast.findings.filter((x) => x !== f);
+    showShip();
+    void vscode.window.showInformationMessage('Marked as fine in .reviewmap.json. Commit it so it stays fine for everyone.');
+  });
+
   command('reviewmap.launchCheck', async () => {
     const root = state.root ?? findRoot();
     if (!root) return void vscode.window.showInformationMessage('Open a project folder first.');
@@ -393,10 +445,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
         p.report({ message: 'Checking package names with npm and PyPI…' });
         r = await checkRegistries(r, project);
       }
-      const prevRoot = state.root;
-      state.root = root;
-      toDiagnostics(launch, shipNotes(r), 'Review Map launch check');
-      state.root = prevRoot ?? root;
+      shipLast = { root, findings: [...r.findings] };
+      showShip();
       await showMarkdown(formatShipMarkdown(r));
       if (r.findings.length) {
         const pick = await vscode.window.showWarningMessage(`Launch check: ${r.verdict}`, 'Copy one prompt to fix everything');

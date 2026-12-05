@@ -1,6 +1,6 @@
 // src/node/action.ts
 import { execFileSync as execFileSync4 } from "child_process";
-import { appendFileSync, readFileSync as readFileSync4, writeFileSync as writeFileSync3 } from "fs";
+import { appendFileSync, readFileSync as readFileSync4, writeFileSync as writeFileSync4 } from "fs";
 
 // src/core/diff.ts
 var HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
@@ -727,7 +727,7 @@ function globToRegExp(glob) {
 }
 var SEV = { low: 1, medium: 2, high: 3, critical: 4 };
 var toSeverity = (s, fallback) => typeof s === "number" ? Math.min(4, Math.max(1, s)) : s && s !== "off" ? SEV[s] ?? fallback : fallback;
-var NO_CONFIG = { raw: {}, ignored: () => false, severity: () => void 0, watch: () => void 0, custom: [], errors: [] };
+var NO_CONFIG = { raw: {}, ignored: () => false, severity: () => void 0, watch: () => void 0, custom: [], allowed: () => void 0, errors: [] };
 function loadConfig(text) {
   if (!text?.trim()) return NO_CONFIG;
   const errors = [];
@@ -738,7 +738,7 @@ function loadConfig(text) {
     return { ...NO_CONFIG, errors: [`${CONFIG_FILE} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`] };
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...NO_CONFIG, errors: [`${CONFIG_FILE} should be a JSON object.`] };
-  for (const k of Object.keys(raw)) if (!["ignore", "rules", "watch", "custom", "$schema"].includes(k)) errors.push(`Unknown setting "${k}" (use ignore, rules, watch or custom).`);
+  for (const k of Object.keys(raw)) if (!["ignore", "rules", "watch", "custom", "allow", "$schema"].includes(k)) errors.push(`Unknown setting "${k}" (use ignore, rules, watch, custom or allow).`);
   const strings = (v, what) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : (v !== void 0 && errors.push(`"${what}" should be a list of path patterns.`), []);
   const ignore = strings(raw.ignore, "ignore").map(globToRegExp);
   const rules = /* @__PURE__ */ new Map();
@@ -766,6 +766,15 @@ function loadConfig(text) {
       errors.push(`custom[${i}] (${r.id}): the pattern isn\u2019t a valid regular expression (${err instanceof Error ? err.message : String(err)}).`);
     }
   }
+  const allow = [];
+  if (raw.allow !== void 0 && !Array.isArray(raw.allow)) errors.push('"allow" should be a list.');
+  for (const [i, a] of (Array.isArray(raw.allow) ? raw.allow : []).entries()) {
+    if (!a || typeof a.check !== "string" || typeof a.reason !== "string" || !a.reason.trim()) {
+      errors.push(`allow[${i}] needs "check" and a "reason".`);
+      continue;
+    }
+    allow.push({ rule: a, where: typeof a.path === "string" && a.path ? globToRegExp(a.path) : void 0 });
+  }
   return {
     raw,
     ignored: (p) => ignore.some((g) => g.test(p)),
@@ -777,6 +786,7 @@ function loadConfig(text) {
       return best;
     },
     custom,
+    allowed: (f) => allow.find(({ rule, where: where2 }) => rule.check === f.check && (!where2 || !!f.path && where2.test(f.path)) && (!rule.title || f.title.replace(/`/g, "").toLowerCase().includes(rule.title.replace(/`/g, "").toLowerCase())))?.rule.reason,
     errors
   };
 }
@@ -1646,7 +1656,7 @@ function detectCheats(diff, config = NO_CONFIG) {
 
 // src/node/seatbelt.ts
 import { execFileSync as execFileSync3 } from "child_process";
-import { existsSync, mkdirSync, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "fs";
+import { existsSync as existsSync2, mkdirSync, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "fs";
 import { homedir } from "os";
 import { dirname, isAbsolute as isAbsolute2, join as join3, resolve as resolve2 } from "path";
 
@@ -1733,6 +1743,7 @@ import { execFileSync } from "child_process";
 import { execFileSync as execFileSync2 } from "child_process";
 import { readdirSync, readFileSync as readFileSync2, statSync } from "fs";
 import { basename, join as join2, relative, resolve, sep } from "path";
+import { existsSync, writeFileSync as writeFileSync2 } from "fs";
 
 // src/core/ship/project.ts
 var MAX_READ_BYTES = 400 * 1024;
@@ -2267,7 +2278,7 @@ function formatScopeMarkdown(s) {
 }
 
 // src/node/action.ts
-var VERSION = true ? "1.6.0" : "0.0.0-dev";
+var VERSION = true ? "1.7.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name2, fallback = "") => (process.env[`INPUT_${name2.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name2, fallback) => {
@@ -2406,7 +2417,7 @@ ${describeChanges(r, { credit: false })}
     for (const f of inline) command(f.severity === 4 ? "error" : "warning", `${f.why} Check: ${f.check}`, { file: f.path, line: f.line, title: `Review Map: ${f.title}` });
   }
   const sarifPath = input("sarif");
-  if (sarifPath) writeFileSync3(sarifPath, formatSarif(r, VERSION));
+  if (sarifPath) writeFileSync4(sarifPath, formatSarif(r, VERSION));
   if (bool("comment", true)) {
     try {
       const how = await upsertComment(repo, pr.number, token, body);

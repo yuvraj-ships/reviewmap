@@ -9,8 +9,8 @@ import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
 import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoot, type Changes } from './git.js';
 import { serve } from './mcp.js';
-import { allFixesPrompt, checkRegistries, checkSite, runShip, type Fetched, type ShipSeverity } from '../core/ship/index.js';
-import { collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
+import { allFixesPrompt, badgeMarkdown, checkRegistries, checkSite, runShip, type Fetched, type ShipSeverity } from '../core/ship/index.js';
+import { addAllowRule, allowRuleFor, collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
 import { checkInstall, formatCheatMarkdown, formatCheatText, installHooks, runHook, settingsPath } from './seatbelt.js';
@@ -57,12 +57,15 @@ Pre-push hook:  npx reviewmap --fail-on critical
 Settings:       .reviewmap.json in the repo root (ignore paths, turn rules off, watch paths, your own rules)
 
 Launch check options (reviewmap ship)
-  -f, --format <name>    text (default), markdown, json, or prompt (one prompt to fix
-                         everything with an AI coding tool)
+  -f, --format <name>    text (default), markdown, json, prompt (one prompt to fix
+                         everything with an AI coding tool), or badge (Markdown for
+                         your README)
       --fail-on <level>  exit with code 1 if anything is at this level or above:
                          low, medium, high or critical
   -a, --all              show every problem, not just the first 15
       --offline          don't look package names up on npm and PyPI
+      --fine <n>         mark problem number n as fine (add --reason "why"). It's saved
+                         in .reviewmap.json, so it stays fine for everyone
       --url <site>       also check your deployed site: can anyone download its .env or
                          .git folder, and is a secret key in its JavaScript? Only use
                          this on sites you own
@@ -220,6 +223,8 @@ async function ship(argv: string[]): Promise<number> {
     options: {
       offline: { type: 'boolean' },
       url: { type: 'string' },
+      fine: { type: 'string' },
+      reason: { type: 'string' },
       format: { type: 'string', short: 'f', default: 'text' },
       'fail-on': { type: 'string' },
       all: { type: 'boolean', short: 'a' },
@@ -233,7 +238,7 @@ async function ship(argv: string[]): Promise<number> {
     return 0;
   }
   const format = values.format!;
-  if (!['text', 'markdown', 'json', 'prompt'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json or prompt.`);
+  if (!['text', 'markdown', 'json', 'prompt', 'badge'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, prompt or badge.`);
   const failOn = values['fail-on'] as ShipSeverity | undefined;
   if (failOn && !SHIP_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use ${SHIP_LEVELS.join(', ')}.`);
   if (positionals.length > 1) throw new UsageError('Give one folder at most.');
@@ -254,10 +259,21 @@ async function ship(argv: string[]): Promise<number> {
     }
     if (process.stderr.isTTY) process.stderr.write(' '.repeat(70) + '\r');
   }
+  if (values.fine !== undefined) {
+    const n = Number(values.fine);
+    const f = Number.isInteger(n) && n >= 1 ? r.findings[n - 1] : undefined;
+    if (!f) throw new UsageError(r.findings.length ? `There's no problem number "${values.fine}". Use a number from 1 to ${r.findings.length}.` : 'There are no problems to mark as fine.');
+    const reason = values.reason?.trim();
+    if (!reason) throw new UsageError('Say why it’s fine with --reason "…", so the next person knows.');
+    const file = addAllowRule(positionals[0] ?? '.', allowRuleFor(f, reason));
+    process.stdout.write(`Marked as fine: ${f.title.replace(/\`/g, '')}${f.path ? ` (${f.path})` : ''}\nSaved in ${file}. Commit it so it stays fine for everyone.\n`);
+    return 0;
+  }
   const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
   if (format === 'json') process.stdout.write(shipJson(r));
   else if (format === 'markdown') process.stdout.write(formatShipMarkdown(r));
   else if (format === 'prompt') process.stdout.write(allFixesPrompt(r) + '\n');
+  else if (format === 'badge') process.stdout.write(badgeMarkdown(r) + '\n');
   else process.stdout.write(formatShipText(r, { color, all: values.all }));
 
   if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;

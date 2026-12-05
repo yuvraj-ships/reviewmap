@@ -1,5 +1,5 @@
 /** The launch check pages: pick a project, then the report. */
-import { SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, shareText, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
+import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, badgeMarkdown, confidenceOf, findingKey, shareText, type AllowedFinding, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
 import { SITE } from '../core/summary.js';
 import { h } from './dom.js';
 
@@ -136,13 +136,33 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
 /** Text with `names` shown as code. */
 const withCode = (text: string) => text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? h('code', {}, part) : part));
 
-function findingCard(f: ShipFinding, i: number, deps: ShipDeps) {
+export interface ShipReportDeps extends ShipDeps {
+  again: () => void;
+  shareUrl?: string;
+  /** Mark a finding as fine in this browser. */
+  onFine?: (f: ShipFinding) => void;
+  /** Undo a mark made in this browser. */
+  onUnfine?: (key: string) => void;
+  /** Keys of findings marked as fine in this browser (the rest came from .reviewmap.json). */
+  markedHere?: Set<string>;
+}
+
+/** The .reviewmap.json lines that keep these findings marked as fine for everyone. */
+export function allowJson(list: AllowedFinding[]): string {
+  const allow = list.map((a) => ({ check: a.check, ...(a.path && !/^https?:/.test(a.path) ? { path: a.path } : {}), title: a.title.replace(/`/g, ''), reason: a.reason }));
+  return JSON.stringify({ allow }, null, 2);
+}
+
+function findingCard(f: ShipFinding, i: number, deps: ShipReportDeps) {
   const copyBtn = h('button', { className: 'btn small primary', type: 'button' }, 'Copy fix prompt');
   copyBtn.addEventListener('click', () => void deps.copy(f.prompt, 'Prompt'));
+  const conf = confidenceOf(f);
+  const fineBtn = deps.onFine ? h('button', { className: 'btn small', type: 'button', title: 'Checked it yourself? Hide it here and copy the line for .reviewmap.json from the side panel.' }, 'It’s fine') : null;
+  fineBtn?.addEventListener('click', () => deps.onFine!(f));
   return h(
     'article',
     { className: `issue issue-${f.severity}`, id: `issue-${i + 1}` },
-    h('div', { className: 'issue-head' }, chip(f.severity), h('h3', {}, ...withCode(f.title))),
+    h('div', { className: 'issue-head' }, chip(f.severity), h('h3', {}, ...withCode(f.title)), h('span', { className: `conf conf-${conf}`, title: CONFIDENCE_TEXT[conf] }, CONFIDENCE_LABEL[conf])),
     f.path ? h('p', { className: 'issue-where mono' }, f.path, f.line ? h('span', { className: 'muted' }, `:${f.line}`) : null) : null,
     f.excerpt ? h('pre', { className: 'issue-code' }, h('code', {}, f.excerpt)) : null,
     h('p', { className: 'issue-what' }, ...withCode(f.what)),
@@ -151,12 +171,13 @@ function findingCard(f: ShipFinding, i: number, deps: ShipDeps) {
       'div',
       { className: 'issue-actions' },
       copyBtn,
+      fineBtn,
       h('details', { className: 'prompt-peek' }, h('summary', {}, 'Show prompt'), h('pre', {}, f.prompt)),
     ),
   );
 }
 
-export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipDeps & { again: () => void; shareUrl?: string }) {
+export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipReportDeps) {
   const n = (s: ShipSeverity) => r.findings.filter((f) => f.severity === s).length;
   const worst = SEVERITY_ORDER.find((s) => n(s));
   document.title = `${r.score}/100: ${r.project} · Launch check`;
@@ -165,6 +186,8 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipDeps
   fixAll.addEventListener('click', () => void deps.copy(allFixesPrompt(r), 'Prompt'));
   const share = h('button', { className: 'btn', type: 'button' }, 'Share result');
   share.addEventListener('click', () => void deps.copy(shareText(r, deps.shareUrl ?? `${SITE}#/ship`), 'Summary (no code or paths)'));
+  const badge = h('button', { className: 'btn', type: 'button', title: 'Markdown for your README, showing this score' }, 'Copy badge');
+  badge.addEventListener('click', () => void deps.copy(badgeMarkdown(r), 'Badge'));
   const again = h('button', { className: 'btn', type: 'button' }, 'Check another');
   again.addEventListener('click', deps.again);
 
@@ -209,7 +232,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipDeps
             SEVERITY_ORDER.filter((s) => n(s)).map((s) => h('span', { className: 'sev-count' }, chip(s), ` ${n(s)}`)),
           ),
         ),
-        h('div', { className: 'summary-actions ship-actions' }, fixAll, share, again),
+        h('div', { className: 'summary-actions ship-actions' }, fixAll, share, badge, again),
       ),
       h(
         'div',
@@ -231,11 +254,30 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipDeps
           { className: 'ship-side' },
           h('p', { className: 'label' }, 'Checks'),
           checks,
+          r.allowed.length ? allowedBlock(r.allowed, deps) : null,
           r.fine.length ? h('div', { className: 'side-block' }, h('p', { className: 'label' }, 'Looks scary, but it’s fine'), r.fine.map((x) => h('div', { className: 'note' }, h('p', { className: 'note-title' }, x.title), h('p', { className: 'muted small' }, x.text)))) : null,
           r.manual.length ? h('div', { className: 'side-block' }, h('p', { className: 'label' }, 'Check these by hand'), r.manual.map((x) => h('div', { className: 'note' }, h('p', { className: 'note-title' }, x.title), h('p', { className: 'muted small' }, x.text)))) : null,
           h('p', { className: 'fine' }, 'Rule-based and repeatable: the same project always gets the same result. Nothing you checked left this page.'),
         ),
       ),
     ),
+  );
+}
+
+function allowedBlock(list: AllowedFinding[], deps: ShipReportDeps) {
+  const copyJson = h('button', { className: 'btn small', type: 'button' }, 'Copy for .reviewmap.json');
+  copyJson.addEventListener('click', () => void deps.copy(allowJson(list), '.reviewmap.json settings'));
+  return h(
+    'div',
+    { className: 'side-block' },
+    h('p', { className: 'label' }, `Marked as fine (${list.length})`),
+    list.map((a) => {
+      const key = findingKey(a);
+      const undo = deps.markedHere?.has(key) && deps.onUnfine ? h('button', { className: 'link small', type: 'button' }, 'Undo') : null;
+      undo?.addEventListener('click', () => deps.onUnfine!(key));
+      return h('div', { className: 'note' }, h('p', { className: 'note-title' }, ...withCode(a.title), undo ? ' ' : null, undo), h('p', { className: 'muted small' }, a.path ? `${a.path} · ${a.reason}` : a.reason));
+    }),
+    deps.markedHere?.size ? h('p', { className: 'muted small' }, 'Marks made here are saved in this browser only. Add them to .reviewmap.json in your repo so the CLI, the Action and your team see them too.') : null,
+    deps.markedHere?.size ? copyJson : null,
   );
 }

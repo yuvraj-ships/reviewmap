@@ -2,7 +2,7 @@
   "name": "reviewmap",
   "displayName": "Review Map",
   "description": "See which changes need a careful look before you read the diff. Catches coding agents that cheat or wander off task, writes your PR description, and checks if your app is safe to launch. Rule-based, nothing uploaded.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "yuvraj-ships",
   "license": "MIT",
   "icon": "icon.png",
@@ -66,6 +66,7 @@
       ]
     },
     "commands": [
+      { "command": "reviewmap.markFine", "title": "Mark a launch check problem as fine", "category": "Review Map" },
       { "command": "reviewmap.refresh", "title": "Refresh", "category": "Review Map", "icon": "$(refresh)" },
       { "command": "reviewmap.pickBase", "title": "Compare with…", "category": "Review Map", "icon": "$(git-compare)" },
       { "command": "reviewmap.cheat", "title": "Did the AI cheat?", "category": "Review Map", "icon": "$(eye)" },

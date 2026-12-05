@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+Launch check: how sure each problem is, a quick fix to mark one as fine (saved in `.reviewmap.json`), and the new
+checks for prices, coupons, roles, other people’s records, login codes, prompt injection and uploads.
+Uses the Review Map 1.7 engine.
+
 ## 0.1.0
 
 First release: review order sidebar, flags on lines and in Problems, status bar level, "Did the AI cheat?",

@@ -6,6 +6,10 @@ import { declaredDeps, lookupPackage, POPULAR_NPM, POPULAR_PYPI, type Dep, type 
 import { registryFindings } from './extra.js';
 import { CONFIG_FILE, loadConfig, type LoadedConfig } from '../config.js';
 import { checkLive, type Get } from './live.js';
+import { confidenceOf } from './confidence.js';
+import { SITE } from '../summary.js';
+
+export { CONFIDENCE_LABEL, CONFIDENCE_TEXT, confidenceOf } from './confidence.js';
 
 export { checkLive, scriptsIn, siteUrl, type Fetched, type Get, type LiveResult } from './live.js';
 
@@ -97,7 +101,7 @@ export function runShip(project: Project, config: LoadedConfig = loadConfig(proj
   }
 
   config.errors.forEach((e, i) => ctx.manual.push({ title: `Problem in ${CONFIG_FILE}${config.errors.length > 1 ? ` (${i + 1})` : ''}`, text: e }));
-  return rescore({
+  const report: ShipReport = {
     project: project.name,
     source: project.source,
     findings,
@@ -108,10 +112,50 @@ export function runShip(project: Project, config: LoadedConfig = loadConfig(proj
     verdict: '',
     stack: stack.names,
     scanned: files.length,
-  });
+    allowed: [],
+  };
+  CONFIGS.set(report, config);
+  return rescore(report);
+}
+
+/** The settings each report was made with, so findings added later (registry, live site) follow the same allow list. */
+const CONFIGS = new WeakMap<ShipReport, LoadedConfig>();
+
+/** A stable name for a finding: the same problem in the same place gets the same key on every run. */
+export const findingKey = (f: { check: string; title: string; path?: string }) => `${f.check}|${f.path ?? ''}|${f.title}`;
+
+/** Move findings into "marked as fine" (from the browser, where there's no config file to write). */
+export function markFine(r: ShipReport, marks: { key: string; reason: string }[]): ShipReport {
+  const reasons = new Map(marks.map((m) => [m.key, m.reason]));
+  const keep: ShipFinding[] = [];
+  for (const f of r.findings) {
+    const reason = reasons.get(findingKey(f));
+    if (reason === undefined) keep.push(f);
+    else r.allowed.push({ check: f.check, title: f.title, path: f.path, line: f.line, reason });
+  }
+  r.findings = keep;
+  return rescore(r);
+}
+
+/** Put findings back that were marked as fine in the browser. */
+export function unmarkFine(r: ShipReport, keys: string[], original: ShipFinding[]): ShipReport {
+  const back = new Set(keys);
+  r.allowed = r.allowed.filter((a) => !back.has(findingKey(a)));
+  for (const f of original) if (back.has(findingKey(f)) && !r.findings.includes(f)) r.findings.push(f);
+  return rescore(r);
 }
 
 function rescore(r: ShipReport): ShipReport {
+  const config = CONFIGS.get(r);
+  if (config) {
+    r.findings = r.findings.filter((f) => {
+      const reason = config.allowed(f);
+      if (reason === undefined) return true;
+      r.allowed.push({ check: f.check, title: f.title, path: f.path, line: f.line, reason });
+      return false;
+    });
+  }
+  for (const f of r.findings) f.confidence = confidenceOf(f);
   r.findings.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || (a.path ?? '').localeCompare(b.path ?? '') || (a.line ?? 0) - (b.line ?? 0));
   for (const c of r.checks) {
     if (c.status === 'skip') continue;
@@ -181,6 +225,15 @@ export async function checkSite(r: ShipReport, site: string, get: Get): Promise<
   r.checks.push({ id: 'live-site', name: 'Your live site', passed: 'Your .env files and .git folder can’t be downloaded, and no secret key is in the JavaScript your pages load.', status: 'pass', count: 0 });
   for (const n of live.notes) (/^Live site checked/.test(n.title) ? r.fine : r.manual).push(n);
   return rescore(r);
+}
+
+/** A Markdown badge for a README: the score, linking to the launch check. It's what the check found, not a guarantee. */
+export function badgeMarkdown(r: ShipReport, link = `${SITE}#/ship`): string {
+  const worst = SEVERITY_ORDER.find((s) => r.findings.some((f) => f.severity === s));
+  const color = !worst || worst === 'low' ? 'brightgreen' : worst === 'medium' ? 'green' : worst === 'high' ? 'orange' : 'red';
+  const message = worst === 'critical' || worst === 'high' ? `${r.score}/100` : `passed ${r.score}/100`;
+  const esc = (t: string) => encodeURIComponent(t.replace(/-/g, '--').replace(/_/g, '__').replace(/ /g, '_'));
+  return `[![Launch check: ${message}](https://img.shields.io/badge/${esc('launch check')}-${esc(message)}-${color})](${link})`;
 }
 
 /** One prompt that hands every fix to an AI coding tool, most important first. */

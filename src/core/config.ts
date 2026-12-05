@@ -6,7 +6,8 @@
  *   "ignore": ["docs/**", "*.snap"],
  *   "rules": { "todo-added": "off", "new-dependency": "high", "placeholder": "off" },
  *   "watch": { "src/billing/**": "critical", "db/**": "high" },
- *   "custom": [{ "id": "no-direct-db", "title": "Talks to the database directly", "pattern": "db\\.query\\(", "paths": ["src/routes/**"], "severity": "high" }]
+ *   "custom": [{ "id": "no-direct-db", "title": "Talks to the database directly", "pattern": "db\\.query\\(", "paths": ["src/routes/**"], "severity": "high" }],
+ *   "allow": [{ "check": "money", "path": "app/api/checkout/route.ts", "reason": "Prices are looked up again in priceOf()" }]
  * }
  */
 import type { Category, Level, Severity } from './types.js';
@@ -30,11 +31,24 @@ export interface CustomRule {
   category?: Category;
 }
 
+/** A launch check finding someone looked at and decided is fine. */
+export interface AllowRule {
+  /** The check id, as shown in the report (for example "money" or "api-auth"). */
+  check: string;
+  /** A path or path pattern. Leave out to allow the check everywhere. */
+  path?: string;
+  /** Only findings whose title contains this text. */
+  title?: string;
+  /** Why it's fine. Required, so the next person knows. */
+  reason: string;
+}
+
 export interface Config {
   ignore?: string[];
   rules?: Record<string, RuleSetting>;
   watch?: Record<string, Exclude<Level, 'skip'>>;
   custom?: CustomRule[];
+  allow?: AllowRule[];
 }
 
 /** A config ready to use: globs and patterns compiled. */
@@ -45,6 +59,8 @@ export interface LoadedConfig {
   severity: (rule: string) => Severity | null | undefined;
   watch: (path: string) => Exclude<Level, 'skip'> | undefined;
   custom: { rule: CustomRule; re: RegExp; where: (path: string) => boolean; severity: Severity }[];
+  /** The reason a launch check finding was marked as fine, if it was. */
+  allowed: (f: { check: string; title: string; path?: string }) => string | undefined;
   errors: string[];
 }
 
@@ -75,7 +91,7 @@ export function globToRegExp(glob: string): RegExp {
 const SEV: Record<string, Severity> = { low: 1, medium: 2, high: 3, critical: 4 };
 const toSeverity = (s: RuleSetting | undefined, fallback: Severity): Severity => (typeof s === 'number' ? (Math.min(4, Math.max(1, s)) as Severity) : s && s !== 'off' ? (SEV[s] ?? fallback) : fallback);
 
-export const NO_CONFIG: LoadedConfig = { raw: {}, ignored: () => false, severity: () => undefined, watch: () => undefined, custom: [], errors: [] };
+export const NO_CONFIG: LoadedConfig = { raw: {}, ignored: () => false, severity: () => undefined, watch: () => undefined, custom: [], allowed: () => undefined, errors: [] };
 
 /** Parse and check a .reviewmap.json. Problems come back in `errors`; the rest still applies. */
 export function loadConfig(text: string | undefined): LoadedConfig {
@@ -88,7 +104,7 @@ export function loadConfig(text: string | undefined): LoadedConfig {
     return { ...NO_CONFIG, errors: [`${CONFIG_FILE} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`] };
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...NO_CONFIG, errors: [`${CONFIG_FILE} should be a JSON object.`] };
-  for (const k of Object.keys(raw)) if (!['ignore', 'rules', 'watch', 'custom', '$schema'].includes(k)) errors.push(`Unknown setting "${k}" (use ignore, rules, watch or custom).`);
+  for (const k of Object.keys(raw)) if (!['ignore', 'rules', 'watch', 'custom', 'allow', '$schema'].includes(k)) errors.push(`Unknown setting "${k}" (use ignore, rules, watch, custom or allow).`);
 
   const strings = (v: unknown, what: string) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : (v !== undefined && errors.push(`"${what}" should be a list of path patterns.`), []));
   const ignore = strings(raw.ignore, 'ignore').map(globToRegExp);
@@ -121,6 +137,16 @@ export function loadConfig(text: string | undefined): LoadedConfig {
     }
   }
 
+  const allow: { rule: AllowRule; where?: RegExp }[] = [];
+  if (raw.allow !== undefined && !Array.isArray(raw.allow)) errors.push('"allow" should be a list.');
+  for (const [i, a] of (Array.isArray(raw.allow) ? raw.allow : []).entries()) {
+    if (!a || typeof a.check !== 'string' || typeof a.reason !== 'string' || !a.reason.trim()) {
+      errors.push(`allow[${i}] needs "check" and a "reason".`);
+      continue;
+    }
+    allow.push({ rule: a, where: typeof a.path === 'string' && a.path ? globToRegExp(a.path) : undefined });
+  }
+
   return {
     raw,
     ignored: (p) => ignore.some((g) => g.test(p)),
@@ -132,6 +158,8 @@ export function loadConfig(text: string | undefined): LoadedConfig {
       return best;
     },
     custom,
+    allowed: (f) =>
+      allow.find(({ rule, where }) => rule.check === f.check && (!where || (!!f.path && where.test(f.path))) && (!rule.title || f.title.replace(/`/g, '').toLowerCase().includes(rule.title.replace(/`/g, '').toLowerCase())))?.rule.reason,
     errors,
   };
 }

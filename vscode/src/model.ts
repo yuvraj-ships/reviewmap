@@ -3,7 +3,7 @@
  * the Problems panel and text for the status bar. Kept apart so they can be tested with vitest.
  */
 import type { CheatReport } from '../../src/core/cheat.js';
-import type { ShipReport } from '../../src/core/ship/index.js';
+import { CONFIDENCE_LABEL, confidenceOf, type ShipFinding, type ShipReport } from '../../src/core/ship/index.js';
 import { reviewOrder, verdict } from '../../src/core/summary.js';
 import type { FileReport, Level, Report, Severity } from '../../src/core/types.js';
 
@@ -58,7 +58,7 @@ export function shipNotes(s: ShipReport): LineNote[] {
       path: f.path!,
       line: f.line ?? 1,
       level: f.severity === 'critical' ? 'error' : f.severity === 'high' ? 'warning' : 'info',
-      message: `${f.title}. ${f.what} Fix: ${f.fix.join(' ')}`,
+      message: `${f.title.replace(/`/g, '')} (${CONFIDENCE_LABEL[confidenceOf(f)].toLowerCase()}). ${f.what} Fix: ${f.fix.join(' ')}`,
       code: f.check,
     }));
 }
@@ -82,4 +82,9 @@ export function reviewKey(f: FileReport): string {
   let hash = 0;
   for (const h of f.file.hunks) for (const l of h.lines) if (l.type !== 'ctx') for (let i = 0; i < l.text.length; i++) hash = (hash * 31 + l.text.charCodeAt(i)) | 0;
   return `${f.file.path}#${f.file.additions}-${f.file.deletions}-${hash >>> 0}`;
+}
+
+/** Launch check findings on these lines of a file (1-based, inclusive): what a quick fix on those lines can mark as fine. */
+export function shipFindingsIn(findings: ShipFinding[], path: string, from: number, to: number): ShipFinding[] {
+  return findings.filter((f) => f.path === path && (f.line ?? 1) >= from && (f.line ?? 1) <= to);
 }
