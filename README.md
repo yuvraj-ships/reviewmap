@@ -37,6 +37,8 @@ the mistakes behind most "my app got hacked" and "my API bill is $4,000" stories
 - **Guessable logins.** Login, one-time code and password checks with no limit on tries
 - **Talking the AI round.** User text pasted into the system prompt, and AI answers run as code or SQL
 - **Uploads.** File uploads with no type check or no size limit
+- **Supabase, Next.js and Stripe details.** Views that skip Row Level Security, `security definer` functions anyone can call, roles kept in `user_metadata` (users can edit it), `getSession()` trusted on the server, a Next.js version whose middleware can be skipped with one header, and paid plans unlocked by the "thanks for paying" page instead of the webhook
+- **Small tricks.** Secrets compared with `===`, JWTs checked against a public key without pinning the algorithm, IP allow lists that trust `X-Forwarded-For`
 - **Surprise AI bills.** AI calls from the browser, AI routes with no rate limit
 - **Surprise cloud bills.** A `useEffect` that makes a request on every render, fast polling, Firebase triggers that set themselves off forever, every-minute cron jobs, an image optimiser open to the whole internet
 - **Made-up packages.** AI tools sometimes invent package names, and attackers register those names with malware inside ("slopsquatting"). It flags packages that don't exist on npm or PyPI, are brand new with almost no users, or are one letter off a popular one (`axois`, `requets`), plus imports of packages that aren't installed
@@ -388,7 +390,6 @@ npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 
 ## Next
 
-- [ ] A Next.js + Supabase + Stripe pack: Supabase views that skip Row Level Security, secrets compared in a way that leaks timing, trusting `X-Forwarded-For`, and more
 - [ ] Fix patches: a ready-made change for the common problems, not just a prompt
 - [ ] A rough monthly bill estimate for AI and cloud calls
 - [ ] "Will it break?": slow networks, a phone going to sleep mid-request, a double-tapped pay button

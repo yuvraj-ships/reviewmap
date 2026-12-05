@@ -8,6 +8,7 @@ import { type Side, type Stack, ignoresEnv, isDocs, isEnvFile, isEnvTemplate, is
 import { bills, packages } from './extra.js';
 import { AI_CALL, AI_USE, AUTH_SIGNAL, DB_CONTEXT, DB_WRITE, EMAIL, PUBLIC_AUTH_ROUTE, RATE_LIMIT, ROUTE_FILE } from './signals.js';
 import { brute, idor, massAssign, money, promptInjection, uploads } from './attacks.js';
+import { nextjs, stripeFulfil, supabase, tricks } from './stack.js';
 import { GENERIC_SECRET, JWT, type KeyKind, findKeys, jwtRole, looksRandom, maskLine } from './secrets.js';
 
 export interface Scanned {
@@ -753,6 +754,6 @@ const dataFiles: Check = {
   },
 };
 
-export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, apiAuth, idor, webhooks, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, config, dataFiles];
+export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, config, dataFiles];
 
 export { isDocs, isTest };

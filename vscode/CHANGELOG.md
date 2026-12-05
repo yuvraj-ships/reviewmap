@@ -3,8 +3,8 @@
 ## 0.2.0
 
 Launch check: how sure each problem is, a quick fix to mark one as fine (saved in `.reviewmap.json`), and the new
-checks for prices, coupons, roles, other people’s records, login codes, prompt injection and uploads.
-Uses the Review Map 1.7 engine.
+checks for prices, coupons, roles, other people’s records, login codes, prompt injection and uploads, and the
+Supabase, Next.js and Stripe pack. Uses the Review Map 1.8 engine.
 
 ## 0.1.0
 

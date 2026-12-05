@@ -24,6 +24,7 @@ const ABOUT: [string, string][] = [
   ['Made-up packages', 'Packages that don’t exist, are brand new, or are one letter off a popular one. AI tools invent these; attackers register them.'],
   ['Injection', 'SQL built from user input, and raw HTML that could run someone else’s script.'],
   ['Logins', 'Hard-coded passwords, admin checks that only happen in the browser, unverified tokens, weak password hashing.'],
+  ['Supabase, Next.js, Stripe', 'Views that skip Row Level Security, roles in user_metadata, an old Next.js whose middleware can be skipped, plans unlocked by the success page.'],
   ['Risky settings', 'Debug mode on, HTTPS checks off, CORS open to every site.'],
   ['Data in the wrong place', 'Database files, dumps and private keys in the repo or in a public folder.'],
 ];
@@ -46,7 +47,7 @@ const TRIES: [string, string, How, string][] = [
   ['They put a script in their username.', 'If you show it as HTML, it runs for everyone who sees it.', 'code', 'Raw HTML on the page (innerHTML, dangerouslySetInnerHTML, v-html) without cleaning.'],
   ['They upload something that isn’t a photo.', 'A web page, a program or a 2 GB file, saved on your storage and served from your domain.', 'code', 'Uploads with no file type check or no size limit.'],
   ['They download your .env or .git folder.', 'Bots request these on every site, all day. One mistake in your deploy and every key is theirs.', 'live', 'npx reviewmap ship --url your-site.com requests them and tells you if they’re really there.'],
-  ['They read your database with the public key.', 'Your Supabase or Firebase key is public by design. The rules are all that stand between it and your data.', 'code', 'Tables without Row Level Security, policies that let anyone write, Firebase rules in test mode, service keys in the wrong place.'],
+  ['They read your database with the public key.', 'Your Supabase or Firebase key is public by design. The rules are all that stand between it and your data.', 'code', 'Tables without Row Level Security, views and functions that skip it, policies that let anyone write, Firebase rules in test mode, service keys in the wrong place.'],
 ];
 
 export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) {

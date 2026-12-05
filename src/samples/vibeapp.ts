@@ -71,6 +71,10 @@ export function vibeApp(): Project {
       text: `import { supabase } from '@/lib/supabase';\n\nexport async function POST(req: Request) {\n  const { email, code } = await req.json();\n  const { data } = await supabase.from('login_codes').select('code, user_id').eq('email', email).single();\n  if (!data || data.code !== code) return new Response('Wrong code', { status: 401 });\n  return Response.json({ userId: data.user_id });\n}\n`,
     },
     {
+      path: 'app/checkout/success/page.tsx',
+      text: `import { supabase } from '@/lib/supabase';\n\nexport default async function Success({ searchParams }: { searchParams: Promise<{ session_id?: string; user?: string }> }) {\n  const { session_id, user } = await searchParams;\n  if (session_id && user) await supabase.from('profiles').update({ plan: 'pro' }).eq('id', user);\n  return <h1>Thanks! You’re on Pro now.</h1>;\n}\n`,
+    },
+    {
       path: 'app/api/avatar/route.ts',
       text: `import { supabase } from '@/lib/supabase';\n\nexport async function POST(req: Request) {\n  const { data: { user } } = await supabase.auth.getUser();\n  if (!user) return new Response('Unauthorized', { status: 401 });\n  const form = await req.formData();\n  const file = form.get('file') as File;\n  await supabase.storage.from('avatars').upload(\`\${user.id}/\${file.name}\`, file);\n  return Response.json({ ok: true });\n}\n`,
     },
@@ -96,7 +100,7 @@ export function vibeApp(): Project {
     },
     {
       path: 'supabase/migrations/20261101_init.sql',
-      text: `create table public.profiles (\n  id uuid primary key references auth.users,\n  email text,\n  plan text default 'free'\n);\n\ncreate table public.recipes (\n  id bigint generated always as identity primary key,\n  user_id uuid references auth.users,\n  title text,\n  body text\n);\n\nalter table public.recipes enable row level security;\n\ncreate policy "Anyone can do anything" on public.recipes\n  for all using (true) with check (true);\n`,
+      text: `create table public.profiles (\n  id uuid primary key references auth.users,\n  email text,\n  plan text default 'free'\n);\n\ncreate table public.recipes (\n  id bigint generated always as identity primary key,\n  user_id uuid references auth.users,\n  title text,\n  body text\n);\n\nalter table public.recipes enable row level security;\n\ncreate policy "Anyone can do anything" on public.recipes\n  for all using (true) with check (true);\n\ncreate view public.recipe_counts as\n  select user_id, count(*) as recipes from public.recipes group by user_id;\n`,
     },
   ];
   return { name: 'recipe-genie (example)', files, gitKnown: false, source: 'sample' };
