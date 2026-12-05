@@ -6,6 +6,8 @@
 import type { Project, ShipFinding, ShipNote, ShipSeverity } from './types.js';
 import { type Side, type Stack, ignoresEnv, isDocs, isEnvFile, isEnvTemplate, isTest } from './project.js';
 import { bills, packages } from './extra.js';
+import { AI_CALL, AI_USE, AUTH_SIGNAL, DB_CONTEXT, DB_WRITE, EMAIL, PUBLIC_AUTH_ROUTE, RATE_LIMIT, ROUTE_FILE } from './signals.js';
+import { brute, idor, massAssign, money, promptInjection, uploads } from './attacks.js';
 import { GENERIC_SECRET, JWT, type KeyKind, findKeys, jwtRole, looksRandom, maskLine } from './secrets.js';
 
 export interface Scanned {
@@ -399,17 +401,6 @@ const databaseRules: Check = {
 
 // ----------------------------------------------------------------------------- 5. API routes without auth
 
-const ROUTE_FILE = /(^|\/)(app\/(.*\/)?api\/.*\/route|pages\/api\/.*|src\/routes\/.*\+server|server\/api\/.*|netlify\/functions\/.*|supabase\/functions\/[^/]+\/index|functions\/src\/.*|functions\/.*|^api\/.*)\.(m?[jt]sx?)$/;
-const AI_CALL = /\b(openai|anthropic|generateText|streamText|generateObject|chat\.completions|messages\.create|responses\.create|GoogleGenerativeAI|GoogleGenAI|generateContent|replicate\.run|groq|mistral|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis|openrouter)\b/i;
-/** The line that actually calls the model, rather than the import. */
-const AI_USE = /\.(chat\.completions|messages|responses|completions)\.create\(|\b(generateText|streamText|generateObject|streamObject|generateContent|replicate\.run)\s*\(|fetch\([^)]*(openai|anthropic|googleapis|groq|openrouter)/i;
-const DB_CONTEXT =/\b(prisma|supabase|drizzle|db\b|database|mongoose|knex|sequelize|pool\.query|firestore|collection\(|sql`|kysely|redis|kv\.)/i;
-const DB_WRITE = /\.(insert|update|upsert|delete|create|createMany|updateMany|deleteMany|destroy|save|set|add|remove|findOneAndUpdate|findOneAndDelete|insertOne|insertMany|updateOne|deleteOne)\s*\(|\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b/;
-const EMAIL = /\.emails\.send\(|sendMail\(|sgMail\.send|resend|postmark|mailgun/i;
-const AUTH_SIGNAL =
-  /\b(auth\(\)|getServerSession|getSession|getUser|currentUser|getAuth|clerk|withAuth|requireAuth|requireUser|ensureAuth|isAuthenticated|verifyToken|verifyIdToken|jwt\.verify|jwtVerify|auth\.getUser|authorization|bearer|x-api-key|CRON_SECRET|validateRequest|getToken\(|req\.user|request\.user|ctx\.user|locals\.user|locals\.session|unauthori[sz]ed|login_required|Depends\(\s*get_current_user|permission_classes|@login_required)\b|status\(\s*401|status:\s*401|\b401\b/i;
-const RATE_LIMIT = /rate.?limit|ratelimit|limiter|upstash|throttle|slowDown|quota|credits|usage.?limit|max.?requests|arcjet/i;
-
 function routeUrl(path: string): string | undefined {
   const m = /(?:app|pages|server)\/(api\/.*?)(?:\/route|\/index)?\.[jt]sx?$/.exec(path) ?? /^(api\/.*?)(?:\/index)?\.[jt]sx?$/.exec(path);
   return m ? '/' + m[1]!.replace(/\[(\.\.\.)?(\w+)\]/g, ':$2') : undefined;
@@ -456,6 +447,7 @@ const apiAuth: Check = {
     const out: ShipFinding[] = [];
     for (const r of routes(c)) {
       if (r.authed || !(r.ai || r.write || r.email || r.admin)) continue;
+      if (!r.admin && PUBLIC_AUTH_ROUTE.test(r.f.path)) continue; // sign-up and login have to work logged out; "brute-force" covers them
       const does = [r.ai && 'calls your AI provider, so you pay for every request', r.write && 'changes your database', r.email && 'sends emails from your domain'].filter(Boolean) as string[];
       let sev: ShipSeverity = r.admin ? 'critical' : r.ai || r.write ? 'high' : 'medium';
       if (middleware) sev = down(sev);
@@ -761,6 +753,6 @@ const dataFiles: Check = {
   },
 };
 
-export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, apiAuth, webhooks, aiCost, bills, packages, injection, authBasics, config, dataFiles];
+export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, apiAuth, idor, webhooks, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, config, dataFiles];
 
 export { isDocs, isTest };

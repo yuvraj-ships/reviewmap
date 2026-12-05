@@ -31,6 +31,12 @@ the mistakes behind most "my app got hacked" and "my API bill is $4,000" stories
 - **Open databases.** Supabase tables without Row Level Security, policies that let anyone write, Firebase rules left in test mode
 - **Unprotected API routes** that change data, send email or call paid AI with no login check
 - **Fake payments.** Stripe webhooks that don't check the signature
+- **Paying less.** Prices and totals taken from the browser, quantities that can be −1, coupons that work a hundred times
+- **Making yourself admin.** Sign-up and profile routes that save whatever the browser sends, including `role`, `plan` or `credits`
+- **Other people's data.** Routes that load an order or a message by the ID in the URL without checking whose it is
+- **Guessable logins.** Login, one-time code and password checks with no limit on tries
+- **Talking the AI round.** User text pasted into the system prompt, and AI answers run as code or SQL
+- **Uploads.** File uploads with no type check or no size limit
 - **Surprise AI bills.** AI calls from the browser, AI routes with no rate limit
 - **Surprise cloud bills.** A `useEffect` that makes a request on every render, fast polling, Firebase triggers that set themselves off forever, every-minute cron jobs, an image optimiser open to the whole internet
 - **Made-up packages.** AI tools sometimes invent package names, and attackers register those names with malware inside ("slopsquatting"). It flags packages that don't exist on npm or PyPI, are brand new with almost no users, or are one letter off a popular one (`axois`, `requets`), plus imports of packages that aren't installed
@@ -45,6 +51,15 @@ Three ways to run it:
 - **In the browser:** [drop your project folder](https://yuvraj-ships.github.io/reviewmap/#/ship) or paste a public GitHub repo link. Nothing is uploaded.
 - **In a terminal:** `npx reviewmap ship` (add `--format prompt` to get the fix-everything prompt, or `--fail-on high` for CI)
 - **From your coding agent:** the MCP server's `check_launch` tool
+
+**Check your live site too.** `npx reviewmap ship --url your-site.com` asks your deployed site for the files bots look for
+all day (`/.env`, `/.env.local`, `/.git/HEAD` and a few more) and reads the JavaScript your home page loads for secret keys.
+It's a handful of ordinary requests, the same as opening those URLs in a browser, and it only reports a file when the
+response proves it's really there (a single-page app that answers every URL with its home page doesn't count).
+Only use it on sites you own.
+
+The [launch check page](https://yuvraj-ships.github.io/reviewmap/#/ship) lists the 14 things people try on a new app
+the day it goes online, and which check covers each one.
 
 It also knows what *looks* scary but is fine, like the Supabase anon key or the Firebase web API key, and tells you
 what it can't see (like the variables in your hosting dashboard) so you can check those by hand.
@@ -210,6 +225,7 @@ npx reviewmap --base v1.2.0      # compare with any branch, tag or commit
 git show | npx reviewmap -       # any diff on stdin
 npx reviewmap --pr https://github.com/owner/repo/pull/123
 npx reviewmap ship               # launch check for the whole project
+npx reviewmap ship --url my.app  # ...and check the live site for an exposed .env, .git or keys
 npx reviewmap cheat              # did the AI cheat?
 npx reviewmap seatbelt --install # seatbelt for Claude Code
 npx reviewmap scope --task "..." # files that don't look related to the task
@@ -305,7 +321,7 @@ everywhere: the web app, the Action, the CLI and the MCP server share one engine
 ## Privacy
 
 The web app runs in your browser. Its Content-Security-Policy only allows connections to itself, GitHub, npm and PyPI
-(for PR and repo links, and package-name lookups), so your code can't be sent anywhere else. The launch check (web and CLI) and the seatbelt look package names up on npm and PyPI to catch made-up packages; only the names are sent, and `--offline` turns it off. Otherwise the CLI and MCP server only call GitHub when you pass `--pr`.
+(for PR and repo links, and package-name lookups), so your code can't be sent anywhere else. The launch check (web and CLI) and the seatbelt look package names up on npm and PyPI to catch made-up packages; only the names are sent, and `--offline` turns it off. `ship --url` sends ordinary GET requests to the site you name, and nothing else. Otherwise the CLI and MCP server only call GitHub when you pass `--pr`.
 The Action talks only to the GitHub API of your own repository.
 
 ## Develop

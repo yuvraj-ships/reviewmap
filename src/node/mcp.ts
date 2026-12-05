@@ -67,7 +67,7 @@ const TOOLS = [
     name: 'check_launch',
     title: 'Launch check',
     description:
-      'Check a whole project for the security mistakes that get apps hacked or billed: API keys in browser code or public env vars, committed .env files, Supabase tables without Row Level Security, open Firebase rules, API routes without a login check, unverified Stripe webhooks, AI calls from the browser, SQL injection and more. Returns each problem with exact fix instructions. Never returns secret values.',
+      'Check a whole project for the security mistakes that get apps hacked or billed: API keys in browser code or public env vars, committed .env files, Supabase tables without Row Level Security, open Firebase rules, API routes without a login check, unverified Stripe webhooks, prices or roles taken from the request, records readable by changing an ID, unlimited login-code guesses, prompt injection, unchecked uploads, AI calls from the browser, SQL injection and more. Returns each problem with exact fix instructions. Never returns secret values.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },

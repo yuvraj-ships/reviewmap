@@ -9,7 +9,7 @@ import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
 import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoot, type Changes } from './git.js';
 import { serve } from './mcp.js';
-import { allFixesPrompt, checkRegistries, runShip, type ShipSeverity } from '../core/ship/index.js';
+import { allFixesPrompt, checkRegistries, checkSite, runShip, type Fetched, type ShipSeverity } from '../core/ship/index.js';
 import { collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
@@ -63,6 +63,9 @@ Launch check options (reviewmap ship)
                          low, medium, high or critical
   -a, --all              show every problem, not just the first 15
       --offline          don't look package names up on npm and PyPI
+      --url <site>       also check your deployed site: can anyone download its .env or
+                         .git folder, and is a secret key in its JavaScript? Only use
+                         this on sites you own
 
 Did the AI cheat? (reviewmap cheat)
   Takes the same inputs as reviewmap: --base, --staged, a .diff file, - for stdin, --pr <url>
@@ -200,6 +203,15 @@ async function main(argv: string[]): Promise<number> {
 class UsageError extends Error {}
 
 const SHIP_LEVELS: ShipSeverity[] = ['low', 'medium', 'high', 'critical'];
+const MAX_PAGE = 8 * 1024 * 1024;
+
+/** One GET, like a browser would make. Gives up after 10 seconds and reads at most 8 MB. */
+async function fetchPage(url: string): Promise<Fetched | undefined> {
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'reviewmap-launch-check (+https://github.com/yuvraj-ships/reviewmap)' } });
+  const type = res.headers.get('content-type') ?? '';
+  if (Number(res.headers.get('content-length') ?? 0) > MAX_PAGE) return { status: res.status, url: res.url, type, text: '' };
+  return { status: res.status, url: res.url, type, text: (await res.text()).slice(0, MAX_PAGE) };
+}
 
 async function ship(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -207,6 +219,7 @@ async function ship(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: {
       offline: { type: 'boolean' },
+      url: { type: 'string' },
       format: { type: 'string', short: 'f', default: 'text' },
       'fail-on': { type: 'string' },
       all: { type: 'boolean', short: 'a' },
@@ -230,6 +243,15 @@ async function ship(argv: string[]): Promise<number> {
   if (!values.offline) {
     if (process.stderr.isTTY) process.stderr.write('Checking package names with npm and PyPI… (--offline to skip)\r');
     r = await checkRegistries(r, project);
+    if (process.stderr.isTTY) process.stderr.write(' '.repeat(70) + '\r');
+  }
+  if (values.url) {
+    if (process.stderr.isTTY) process.stderr.write(`Checking ${values.url}…\r`);
+    try {
+      r = await checkSite(r, values.url, fetchPage);
+    } catch (e) {
+      throw new UsageError((e as Error).message);
+    }
     if (process.stderr.isTTY) process.stderr.write(' '.repeat(70) + '\r');
   }
   const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;

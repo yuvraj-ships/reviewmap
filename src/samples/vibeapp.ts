@@ -52,7 +52,27 @@ export function vibeApp(): Project {
     },
     {
       path: 'app/api/generate/route.ts',
-      text: `import OpenAI from 'openai';\n\nconst openai = new OpenAI();\n\nexport async function POST(req: Request) {\n  const { ingredients } = await req.json();\n  const res = await openai.chat.completions.create({\n    model: 'gpt-5',\n    messages: [{ role: 'user', content: 'Write a recipe with ' + ingredients }],\n  });\n  return Response.json({ recipe: res.choices[0]?.message.content });\n}\n`,
+      text: `import OpenAI from 'openai';\n\nconst openai = new OpenAI();\n\nexport async function POST(req: Request) {\n  const { ingredients, style } = await req.json();\n  const res = await openai.chat.completions.create({\n    model: 'gpt-5',\n    messages: [\n      { role: 'system', content: \`You are Recipe Genie. Answer in a \${style} style. Only talk about cooking.\` },\n      { role: 'user', content: 'Write a recipe with ' + ingredients },\n    ],\n  });\n  return Response.json({ recipe: res.choices[0]?.message.content });\n}\n`,
+    },
+    {
+      path: 'app/api/checkout/route.ts',
+      text: `import Stripe from 'stripe';\nimport { supabase } from '@/lib/supabase';\n\nconst stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);\n\nexport async function POST(req: Request) {\n  const { data: { user } } = await supabase.auth.getUser();\n  if (!user) return new Response('Unauthorized', { status: 401 });\n  const { items, coupon } = await req.json();\n  let off = 0;\n  if (coupon) {\n    const { data } = await supabase.from('coupons').select('percent').eq('code', coupon).single();\n    off = data?.percent ?? 0;\n  }\n  const session = await stripe.checkout.sessions.create({\n    mode: 'payment',\n    line_items: items.map((item: { name: string; price: number; quantity: number }) => ({\n      price_data: { currency: 'usd', product_data: { name: item.name }, unit_amount: Math.round(item.price * (100 - off)) },\n      quantity: item.quantity,\n    })),\n    success_url: 'https://recipegenie.app/thanks',\n  });\n  return Response.json({ url: session.url });\n}\n`,
+    },
+    {
+      path: 'app/api/orders/[id]/route.ts',
+      text: `import { Pool } from 'pg';\nimport { supabase } from '@/lib/supabase';\n\nconst pool = new Pool({ connectionString: process.env.DATABASE_URL });\n\nexport async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {\n  const { data: { user } } = await supabase.auth.getUser();\n  if (!user) return new Response('Unauthorized', { status: 401 });\n  const { id } = await params;\n  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [id]);\n  return Response.json(rows[0] ?? null);\n}\n`,
+    },
+    {
+      path: 'app/api/signup/route.ts',
+      text: `import { supabase } from '@/lib/supabase';\n\nexport async function POST(req: Request) {\n  const body = await req.json();\n  const { data, error } = await supabase.auth.signUp({ email: body.email, password: body.password });\n  if (error) return Response.json({ error: error.message }, { status: 400 });\n  await supabase.from('profiles').insert({ id: data.user!.id, ...body });\n  return Response.json({ ok: true });\n}\n`,
+    },
+    {
+      path: 'app/api/login-code/route.ts',
+      text: `import { supabase } from '@/lib/supabase';\n\nexport async function POST(req: Request) {\n  const { email, code } = await req.json();\n  const { data } = await supabase.from('login_codes').select('code, user_id').eq('email', email).single();\n  if (!data || data.code !== code) return new Response('Wrong code', { status: 401 });\n  return Response.json({ userId: data.user_id });\n}\n`,
+    },
+    {
+      path: 'app/api/avatar/route.ts',
+      text: `import { supabase } from '@/lib/supabase';\n\nexport async function POST(req: Request) {\n  const { data: { user } } = await supabase.auth.getUser();\n  if (!user) return new Response('Unauthorized', { status: 401 });\n  const form = await req.formData();\n  const file = form.get('file') as File;\n  await supabase.storage.from('avatars').upload(\`\${user.id}/\${file.name}\`, file);\n  return Response.json({ ok: true });\n}\n`,
     },
     {
       path: 'app/api/admin/delete-user/route.ts',

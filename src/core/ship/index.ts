@@ -5,6 +5,9 @@ import type { Project, ShipFinding, ShipNote, ShipReport, ShipSeverity } from '.
 import { declaredDeps, lookupPackage, POPULAR_NPM, POPULAR_PYPI, type Dep, type Ecosystem, type RegistryInfo } from '../packages.js';
 import { registryFindings } from './extra.js';
 import { CONFIG_FILE, loadConfig, type LoadedConfig } from '../config.js';
+import { checkLive, type Get } from './live.js';
+
+export { checkLive, scriptsIn, siteUrl, type Fetched, type Get, type LiveResult } from './live.js';
 
 export * from './types.js';
 export { wanted, MAX_FILES, MAX_READ_BYTES } from './project.js';
@@ -168,6 +171,15 @@ export async function checkRegistries(r: ShipReport, project: Project, o: { look
   r.findings.push(...extra.filter((f) => f.severity === 'critical' || !lookalikes.has(f.excerpt)));
   const checked = todo.length;
   if (checked) r.fine.push({ title: 'Packages checked with the registry', text: `${checked} package name${checked === 1 ? ' was' : 's were'} looked up on npm and PyPI (popular ones are skipped). Only the names were sent.` });
+  return rescore(r);
+}
+
+/** Add a check of the deployed site (exposed .env and .git, keys in its JavaScript) to a report. */
+export async function checkSite(r: ShipReport, site: string, get: Get): Promise<ShipReport> {
+  const live = await checkLive(site, get);
+  r.findings.push(...live.findings);
+  r.checks.push({ id: 'live-site', name: 'Your live site', passed: 'Your .env files and .git folder can’t be downloaded, and no secret key is in the JavaScript your pages load.', status: 'pass', count: 0 });
+  for (const n of live.notes) (/^Live site checked/.test(n.title) ? r.fine : r.manual).push(n);
   return rescore(r);
 }
 

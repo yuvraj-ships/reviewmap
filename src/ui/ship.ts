@@ -28,6 +28,27 @@ const ABOUT: [string, string][] = [
   ['Data in the wrong place', 'Database files, dumps and private keys in the repo or in a public folder.'],
 ];
 
+type How = 'code' | 'live' | 'hand';
+const HOW: Record<How, string> = { code: 'Checked in your code', live: 'Checked on your live site', hand: 'Try it yourself' };
+
+/** What a curious stranger tries in the first hour after you post your app, and how each is covered. */
+const TRIES: [string, string, How, string][] = [
+  ['They type /admin after your address.', 'If the page loads and its buttons work, they’re the admin now.', 'code', 'Admin routes with no login check, and admin checks done only in the browser. With --url we also tell you if /admin opens for a stranger.'],
+  ['They change the number in the URL.', 'Order 1041 becomes 1042, and now they’re reading someone else’s order, invoice or messages.', 'code', 'Routes that load a record by its ID without checking it belongs to the person asking.'],
+  ['They look for your keys in the page.', 'Your website’s JavaScript is public. A key in it is everyone’s key.', 'code', 'Keys written in code and secrets in NEXT_PUBLIC_ or VITE_ variables. With --url we also scan the JavaScript your live site sends.'],
+  ['They edit the price before paying.', 'If the browser sends the price, they choose the price.', 'code', 'Payment code that takes a price or total from the request.'],
+  ['They order −1 of something.', 'A negative quantity can turn a charge into a refund or a free order.', 'code', 'Quantities used without a check for whole numbers in a sensible range.'],
+  ['They fake a “payment succeeded” message.', 'Your payment webhook is just a URL. Without a signature check, anyone can call it.', 'code', 'Stripe and other webhooks that don’t verify the signature.'],
+  ['They use one coupon a hundred times.', 'The code is checked, but nobody writes down that it was used.', 'code', 'Coupon, promo and referral codes with no record of redemptions.'],
+  ['They sign up with "role": "admin".', 'If sign-up saves whatever the browser sends, they pick their own role, plan or credits.', 'code', 'Database writes that save the whole request, and requests that set role, plan or credits.'],
+  ['They guess the 6-digit login code.', 'A million options sounds like a lot. A script tries them in minutes.', 'code', 'Login, code and password checks with no rate limit or lockout.'],
+  ['They tell your AI to ignore its instructions.', 'If their text lands in your system prompt, they can rewrite it.', 'code', 'System prompts built from user input, and AI answers run as code or SQL. Also try it yourself: ask your bot for its instructions.'],
+  ['They put a script in their username.', 'If you show it as HTML, it runs for everyone who sees it.', 'code', 'Raw HTML on the page (innerHTML, dangerouslySetInnerHTML, v-html) without cleaning.'],
+  ['They upload something that isn’t a photo.', 'A web page, a program or a 2 GB file, saved on your storage and served from your domain.', 'code', 'Uploads with no file type check or no size limit.'],
+  ['They download your .env or .git folder.', 'Bots request these on every site, all day. One mistake in your deploy and every key is theirs.', 'live', 'npx reviewmap ship --url your-site.com requests them and tells you if they’re really there.'],
+  ['They read your database with the public key.', 'Your Supabase or Firebase key is public by design. The rules are all that stand between it and your data.', 'code', 'Tables without Row Level Security, policies that let anyone write, Firebase rules in test mode, service keys in the wrong place.'],
+];
+
 export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) {
   document.title = 'Is your app safe to launch? · Review Map';
   const input = h('input', { type: 'file', hidden: true, multiple: true });
@@ -90,8 +111,30 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
         ABOUT.map(([t, d]) => h('div', { className: 'ex' }, h('p', { className: 'ex-title' }, t), h('p', { className: 'muted small' }, d))),
       ),
     ),
+    h(
+      'section',
+      { className: 'how wrap', id: 'tries' },
+      h('h2', {}, `${TRIES.length} things people try on a new app`),
+      h('p', { className: 'muted' }, 'Post your app anywhere and someone will poke at it within the hour, usually just to see what happens. None of this needs hacking skills. Here’s each one, and how the launch check covers it.'),
+      h(
+        'ol',
+        { className: 'tries' },
+        TRIES.map(([doing, why, how, check], i) =>
+          h(
+            'li',
+            {},
+            h('span', { className: 'try-n' }, String(i + 1).padStart(2, '0')),
+            h('div', {}, h('p', { className: 'ex-title' }, doing), h('p', { className: 'muted small' }, why)),
+            h('div', {}, h('span', { className: `try-how how-${how}` }, HOW[how]), h('p', { className: 'muted small' }, check)),
+          ),
+        ),
+      ),
+    ),
   );
 }
+
+/** Text with `names` shown as code. */
+const withCode = (text: string) => text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? h('code', {}, part) : part));
 
 function findingCard(f: ShipFinding, i: number, deps: ShipDeps) {
   const copyBtn = h('button', { className: 'btn small primary', type: 'button' }, 'Copy fix prompt');
@@ -99,10 +142,10 @@ function findingCard(f: ShipFinding, i: number, deps: ShipDeps) {
   return h(
     'article',
     { className: `issue issue-${f.severity}`, id: `issue-${i + 1}` },
-    h('div', { className: 'issue-head' }, chip(f.severity), h('h3', {}, f.title)),
+    h('div', { className: 'issue-head' }, chip(f.severity), h('h3', {}, ...withCode(f.title))),
     f.path ? h('p', { className: 'issue-where mono' }, f.path, f.line ? h('span', { className: 'muted' }, `:${f.line}`) : null) : null,
     f.excerpt ? h('pre', { className: 'issue-code' }, h('code', {}, f.excerpt)) : null,
-    h('p', { className: 'issue-what' }, f.what),
+    h('p', { className: 'issue-what' }, ...withCode(f.what)),
     h('ol', { className: 'issue-fix' }, f.fix.map((s) => h('li', {}, s))),
     h(
       'div',

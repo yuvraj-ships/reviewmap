@@ -400,6 +400,42 @@ textarea {
   font-weight: 600;
 }
 
+.tries {
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.tries li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.tries li p + p {
+  margin-top: 4px;
+}
+.try-n {
+  font: 600 0.82rem var(--mono);
+  color: var(--faint);
+  padding-top: 2px;
+}
+.try-how {
+  display: inline-block;
+  font: 600 0.72rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+  color: var(--add);
+}
+.try-how.how-live {
+  color: var(--accent);
+}
+.try-how.how-hand {
+  color: var(--muted);
+}
+
 /* --------------------------------------------------------------- treemap */
 .map {
   position: relative;
@@ -952,6 +988,13 @@ body.dragging .drop-hint {
     grid-template-columns: 1fr;
     gap: 6px;
   }
+  .tries li {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .tries li > div:last-child {
+    grid-column: 2;
+  }
   .summary-main {
     align-items: flex-start;
     flex-direction: column;
@@ -1230,6 +1273,14 @@ body.dragging.ship-mode .drop-zone,
   font: 0.78rem/1.5 var(--mono);
   white-space: pre-wrap;
   word-break: break-all;
+}
+.issue-head h3 code,
+.issue-what code {
+  font: 0.88em var(--mono);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line);
 }
 .issue-what {
   margin-top: 12px;
