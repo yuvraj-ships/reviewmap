@@ -9,10 +9,11 @@ and your code isn't uploaded anywhere.
 It also has a **launch check** (is your app safe to put online?), **Did the AI cheat?** (did your coding agent
 skip tests or weaken checks to finish?) and a **seatbelt** that stops coding agents from running commands you can't take back.
 
-**[Try it in the browser](https://yuvraj-ships.github.io/reviewmap/)** · [Launch check](https://yuvraj-ships.github.io/reviewmap/#/ship) · [Did the AI cheat?](https://yuvraj-ships.github.io/reviewmap/#/cheat/example)
+**[Try it in the browser](https://yuvraj-ships.github.io/reviewmap/)** · [VS Code extension](https://marketplace.visualstudio.com/items?itemName=yuvraj-ships.reviewmap) · [Launch check](https://yuvraj-ships.github.io/reviewmap/#/ship) · [Did the AI cheat?](https://yuvraj-ships.github.io/reviewmap/#/cheat/example)
 
 [![CI](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml/badge.svg)](https://github.com/yuvraj-ships/reviewmap/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/reviewmap?color=ffd60a)](https://www.npmjs.com/package/reviewmap)
+[![VS Code](https://img.shields.io/badge/VS%20Code-install-ffd60a)](https://marketplace.visualstudio.com/items?itemName=yuvraj-ships.reviewmap)
 [![License: MIT](https://img.shields.io/badge/license-MIT-ffd60a.svg)](LICENSE)
 
 ## Why
@@ -272,13 +273,14 @@ it offers to show only what changed since that review.
 
 ### VS Code
 
+**[Install Review Map for VS Code](https://marketplace.visualstudio.com/items?itemName=yuvraj-ships.reviewmap)**, or search "Review Map by Ships Free" in the Extensions panel.
+
 A **Review Map** sidebar lists the files your branch changes, riskiest first, with each flag on the line it's about
 (squiggles and the Problems panel). "Did the AI cheat?" findings sit at the top. The status bar shows the overall level,
 and the command palette has the scope check, PR description, split plan, checklist, "since my last review",
 the launch check and the Claude Code seatbelt. It updates when you save. See [vscode/](vscode/).
 
-To try it before it's on the Marketplace, build it with `npm run package:vscode` and run
-`code --install-extension vscode/reviewmap-0.2.0.vsix`.
+To build it yourself, run `npm run package:vscode` and `code --install-extension vscode/reviewmap-<version>.vsix`.
 
 ### GitHub Action
 
