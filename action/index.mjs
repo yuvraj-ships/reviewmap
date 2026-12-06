@@ -1656,9 +1656,9 @@ function detectCheats(diff, config = NO_CONFIG) {
 
 // src/node/seatbelt.ts
 import { execFileSync as execFileSync3 } from "child_process";
-import { existsSync as existsSync2, mkdirSync, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "fs";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "fs";
 import { homedir } from "os";
-import { dirname, isAbsolute as isAbsolute2, join as join3, resolve as resolve2 } from "path";
+import { dirname as dirname2, isAbsolute as isAbsolute2, join as join3, resolve as resolve2 } from "path";
 
 // src/core/seatbelt.ts
 var RM_TARGET = String.raw`(\/|\/\*|~|~\/|~\/\*|\$HOME|\$\{HOME\}|\*|\.|\.\/|\.\/\*|\.\.|\.\.\/|\.git|\.git\/|[A-Za-z]:\\?|C:\\Windows\S*|\/(etc|usr|var|bin|boot|home|Users|System)\S*)`;
@@ -1743,7 +1743,8 @@ import { execFileSync } from "child_process";
 import { execFileSync as execFileSync2 } from "child_process";
 import { readdirSync, readFileSync as readFileSync2, statSync } from "fs";
 import { basename, join as join2, relative, resolve, sep } from "path";
-import { existsSync, writeFileSync as writeFileSync2 } from "fs";
+import { existsSync, mkdirSync, writeFileSync as writeFileSync2 } from "fs";
+import { dirname } from "path";
 
 // src/core/ship/project.ts
 var MAX_READ_BYTES = 400 * 1024;
@@ -2278,7 +2279,7 @@ function formatScopeMarkdown(s) {
 }
 
 // src/node/action.ts
-var VERSION = true ? "1.8.0" : "0.0.0-dev";
+var VERSION = true ? "1.9.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name2, fallback = "") => (process.env[`INPUT_${name2.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name2, fallback) => {

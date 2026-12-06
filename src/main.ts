@@ -635,6 +635,7 @@ function checklistPanel(r: Report): HTMLElement {
 
 let shipReport: ShipReport | undefined;
 let shipShareUrl: string | undefined;
+let shipProject: Project | undefined;
 /** Every finding as first found, so a "this is fine" can be undone. */
 let shipOriginal: ShipFinding[] = [];
 
@@ -682,6 +683,7 @@ async function checkProject(loading: Promise<Project>, shareUrl?: string) {
       progress: (done, total) => done % 5 === 0 && shipBusy(`Asking npm and PyPI about ${total} package names… ${done}/${total}`),
     });
     shipShareUrl = shareUrl;
+    shipProject = project;
     shipOriginal = [...shipReport.findings];
     const marked = loadFine(shipReport);
     if (marked.length) markFine(shipReport, marked.map((key) => ({ key, reason: FINE_REASON })));
@@ -704,6 +706,15 @@ function renderShip() {
     shareUrl: shipShareUrl,
     again: () => (location.hash = '#/ship'),
     markedHere: new Set(marked),
+    project: shipProject,
+    download: (name, text) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/x-diff' }));
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast(`Saved ${name}. In your project folder, run: git apply ${name}`);
+    },
     onFine: (f) => {
       const key = findingKey(f);
       saveFine(r, [...new Set([...marked, key])]);

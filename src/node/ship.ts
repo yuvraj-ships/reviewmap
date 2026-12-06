@@ -2,8 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
-import { existsSync, writeFileSync } from 'node:fs';
-import { CONFIDENCE_LABEL, MAX_FILES, MAX_READ_BYTES, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, confidenceOf, wanted, type Project, type ProjectFile, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { CONFIDENCE_LABEL, MAX_FILES, MAX_READ_BYTES, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, confidenceOf, wanted, type FileChange, type Project, type ProjectFile, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
 import { CONFIG_FILE, type AllowRule, type Config } from '../core/config.js';
 import { SITE } from '../core/summary.js';
 
@@ -104,7 +105,30 @@ export function wrap(text: string, width: number, indent: string): string {
   return lines.map((l) => indent + l).join('\n');
 }
 
-export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean }): string {
+/**
+ * Writes the changes to disk. A file that changed since we read it is left alone, so a fix never
+ * overwrites someone's work.
+ */
+export function applyFixes(dirArg: string, changes: FileChange[]): { written: string[]; skipped: string[] } {
+  const dir = resolve(dirArg);
+  const written: string[] = [];
+  const skipped: string[] = [];
+  for (const ch of changes) {
+    const file = join(dir, ...ch.path.split('/'));
+    const now = existsSync(file) ? readFileSync(file, 'utf8') : null;
+    if (now !== ch.before) {
+      skipped.push(ch.path);
+      continue;
+    }
+    const crlf = now !== null && now.includes('\r\n');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, crlf ? ch.after.replace(/\r?\n/g, '\r\n') : ch.after);
+    written.push(ch.path);
+  }
+  return { written, skipped };
+}
+
+export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean; fixable?: Set<ShipFinding> }): string {
   const bold = paint(o.color, '1');
   const dim = paint(o.color, '2');
   const sev: Record<ShipSeverity, (s: string) => string> = {
@@ -130,6 +154,7 @@ export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean
     if (f.excerpt) out.push(dim(`   │ ${f.excerpt}`));
     out.push(wrap(f.what, 88, '   '));
     f.fix.forEach((step, i) => out.push((i === 0 ? `   ${green('Fix')} ` : '       ') + wrap(`${i + 1}. ${step}`, 84, '       ').trimStart()));
+    if (o.fixable?.has(f)) out.push(`   ${green('✓ Ready-made fix:')} ${dim('npx reviewmap ship --fix')}`);
   }
   if (shown.length < r.findings.length) out.push('', dim(`+ ${r.findings.length - shown.length} more (use --all)`));
 
@@ -149,6 +174,9 @@ export function formatShipText(r: ShipReport, o: { color: boolean; all?: boolean
   if (r.manual.length) {
     out.push('', bold('Check these by hand'));
     for (const n of r.manual) out.push(wrap(`${n.title}. ${n.text}`, 88, '   '));
+  }
+  if (o.fixable?.size) {
+    out.push('', `${bold(`${o.fixable.size === 1 ? '1 of these has' : `${o.fixable.size} of these have`} a ready-made fix.`)} See it with ${bold('npx reviewmap ship --format patch')}, or apply it with ${bold('npx reviewmap ship --fix')}.`);
   }
   if (r.findings.length) {
     out.push('', `${bold('Fix it with AI:')} run ${bold('npx reviewmap ship --format prompt')} and paste the result into Claude, Cursor or Lovable.`);

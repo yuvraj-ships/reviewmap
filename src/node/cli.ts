@@ -9,8 +9,8 @@ import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
 import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoot, type Changes } from './git.js';
 import { serve } from './mcp.js';
-import { allFixesPrompt, badgeMarkdown, checkRegistries, checkSite, runShip, type Fetched, type ShipSeverity } from '../core/ship/index.js';
-import { addAllowRule, allowRuleFor, collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
+import { allFixesPrompt, badgeMarkdown, checkRegistries, checkSite, fixFindings, runShip, unifiedDiff, type Fetched, type ShipSeverity } from '../core/ship/index.js';
+import { addAllowRule, allowRuleFor, applyFixes, collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
 import { checkInstall, formatCheatMarkdown, formatCheatText, installHooks, runHook, settingsPath } from './seatbelt.js';
@@ -58,8 +58,10 @@ Settings:       .reviewmap.json in the repo root (ignore paths, turn rules off, 
 
 Launch check options (reviewmap ship)
   -f, --format <name>    text (default), markdown, json, prompt (one prompt to fix
-                         everything with an AI coding tool), or badge (Markdown for
-                         your README)
+                         everything with an AI coding tool), patch (the ready-made
+                         fixes, for git apply) or badge (Markdown for your README)
+      --fix              apply the ready-made fixes to your files. Review them with
+                         git diff before you commit
       --fail-on <level>  exit with code 1 if anything is at this level or above:
                          low, medium, high or critical
   -a, --all              show every problem, not just the first 15
@@ -225,6 +227,7 @@ async function ship(argv: string[]): Promise<number> {
       url: { type: 'string' },
       fine: { type: 'string' },
       reason: { type: 'string' },
+      fix: { type: 'boolean' },
       format: { type: 'string', short: 'f', default: 'text' },
       'fail-on': { type: 'string' },
       all: { type: 'boolean', short: 'a' },
@@ -238,7 +241,7 @@ async function ship(argv: string[]): Promise<number> {
     return 0;
   }
   const format = values.format!;
-  if (!['text', 'markdown', 'json', 'prompt', 'badge'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, prompt or badge.`);
+  if (!['text', 'markdown', 'json', 'prompt', 'patch', 'badge'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, prompt, patch or badge.`);
   const failOn = values['fail-on'] as ShipSeverity | undefined;
   if (failOn && !SHIP_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use ${SHIP_LEVELS.join(', ')}.`);
   if (positionals.length > 1) throw new UsageError('Give one folder at most.');
@@ -269,12 +272,27 @@ async function ship(argv: string[]): Promise<number> {
     process.stdout.write(`Marked as fine: ${f.title.replace(/\`/g, '')}${f.path ? ` (${f.path})` : ''}\nSaved in ${file}. Commit it so it stays fine for everyone.\n`);
     return 0;
   }
+  const fixes = fixFindings(project, r.findings);
+  if (values.fix) {
+    if (!fixes.changes.length) {
+      process.stdout.write(r.findings.length ? 'None of these problems has a ready-made fix. Use npx reviewmap ship --format prompt to fix them with AI.\n' : 'Nothing to fix.\n');
+      return 0;
+    }
+    const { written, skipped } = applyFixes(positionals[0] ?? '.', fixes.changes);
+    const lines = [`Fixed ${fixes.fixed.length} problem${fixes.fixed.length === 1 ? '' : 's'}:`, ...fixes.fixed.map((f) => `  ✓ ${f.title.replace(/\`/g, '')}`), '', 'Changed:', ...written.map((w) => `  ${w}`)];
+    if (skipped.length) lines.push('', 'Not changed, because the file changed since the check read it (run the check again):', ...skipped.map((w) => `  ${w}`));
+    if (fixes.after.length) lines.push('', 'Next:', ...fixes.after.map((a, i) => `  ${i + 1}. ${a}`));
+    lines.push('', 'Read the changes with git diff before you commit them.');
+    process.stdout.write(lines.join('\n') + '\n');
+    return skipped.length ? 1 : 0;
+  }
   const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
-  if (format === 'json') process.stdout.write(shipJson(r));
+  if (format === 'patch') process.stdout.write(unifiedDiff(fixes.changes));
+  else if (format === 'json') process.stdout.write(shipJson(r));
   else if (format === 'markdown') process.stdout.write(formatShipMarkdown(r));
   else if (format === 'prompt') process.stdout.write(allFixesPrompt(r) + '\n');
   else if (format === 'badge') process.stdout.write(badgeMarkdown(r) + '\n');
-  else process.stdout.write(formatShipText(r, { color, all: values.all }));
+  else process.stdout.write(formatShipText(r, { color, all: values.all, fixable: new Set(fixes.fixed) }));
 
   if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;
   return 0;

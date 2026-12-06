@@ -1,5 +1,5 @@
 /** The launch check pages: pick a project, then the report. */
-import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, badgeMarkdown, confidenceOf, findingKey, shareText, type AllowedFinding, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
+import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, badgeMarkdown, confidenceOf, findingKey, fixFindings, shareText, unifiedDiff, type AllowedFinding, type Project, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
 import { SITE } from '../core/summary.js';
 import { h } from './dom.js';
 
@@ -81,7 +81,7 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
         h(
           'p',
           { className: 'lede' },
-          'Built it with Lovable, Bolt, Cursor, Claude or by hand? Drop the project folder. In a few seconds you’ll see leaked keys, open databases and unprotected routes, explained in plain words, with a prompt that tells your AI exactly how to fix each one.',
+          'Built it with Lovable, Bolt, Cursor, Claude or by hand? Drop the project folder. In a few seconds you’ll see leaked keys, open databases and unprotected routes, explained in plain words, with a ready-made fix or a prompt that tells your AI exactly how to fix each one.',
         ),
       ),
       h(
@@ -146,7 +146,24 @@ export interface ShipReportDeps extends ShipDeps {
   onUnfine?: (key: string) => void;
   /** Keys of findings marked as fine in this browser (the rest came from .reviewmap.json). */
   markedHere?: Set<string>;
+  /** The checked files, so ready-made fixes can be built. */
+  project?: Project;
+  /** Save a file to the person's computer. */
+  download?: (name: string, text: string) => void;
 }
+
+const PATCH_FILE = 'reviewmap-fixes.patch';
+
+/** A patch, with added and removed lines coloured. */
+const diffView = (patch: string) =>
+  h(
+    'pre',
+    { className: 'diff-view' },
+    patch
+      .replace(/\n$/, '')
+      .split('\n')
+      .map((l) => h('span', { className: /^\+(?!\+\+)/.test(l) ? 'd-add' : /^-(?!--)/.test(l) ? 'd-del' : /^(@@|diff |new file|--- |\+\+\+ )/.test(l) ? 'd-meta' : '' }, l || ' ')),
+  );
 
 /** The .reviewmap.json lines that keep these findings marked as fine for everyone. */
 export function allowJson(list: AllowedFinding[]): string {
@@ -154,8 +171,8 @@ export function allowJson(list: AllowedFinding[]): string {
   return JSON.stringify({ allow }, null, 2);
 }
 
-function findingCard(f: ShipFinding, i: number, deps: ShipReportDeps) {
-  const copyBtn = h('button', { className: 'btn small primary', type: 'button' }, 'Copy fix prompt');
+function findingCard(f: ShipFinding, i: number, deps: ShipReportDeps, patch?: { text: string; after: string[] }) {
+  const copyBtn = h('button', { className: patch ? 'btn small' : 'btn small primary', type: 'button' }, 'Copy fix prompt');
   copyBtn.addEventListener('click', () => void deps.copy(f.prompt, 'Prompt'));
   const conf = confidenceOf(f);
   const fineBtn = deps.onFine ? h('button', { className: 'btn small', type: 'button', title: 'Checked it yourself? Hide it here and copy the line for .reviewmap.json from the side panel.' }, 'It’s fine') : null;
@@ -168,6 +185,7 @@ function findingCard(f: ShipFinding, i: number, deps: ShipReportDeps) {
     f.excerpt ? h('pre', { className: 'issue-code' }, h('code', {}, f.excerpt)) : null,
     h('p', { className: 'issue-what' }, ...withCode(f.what)),
     h('ol', { className: 'issue-fix' }, f.fix.map((s) => h('li', {}, s))),
+    patch ? readyFix(patch, deps) : null,
     h(
       'div',
       { className: 'issue-actions' },
@@ -178,7 +196,29 @@ function findingCard(f: ShipFinding, i: number, deps: ShipReportDeps) {
   );
 }
 
+function readyFix(patch: { text: string; after: string[] }, deps: ShipReportDeps) {
+  const copy = h('button', { className: 'btn small primary', type: 'button' }, 'Copy patch');
+  copy.addEventListener('click', () => void deps.copy(patch.text, 'Patch'));
+  return h(
+    'details',
+    { className: 'ready-fix' },
+    h('summary', {}, h('span', { className: 'ready-tag' }, 'Ready-made fix'), ' Show the change'),
+    diffView(patch.text),
+    patch.after.length ? h('ul', { className: 'muted small ready-after' }, patch.after.map((a) => h('li', {}, a))) : null,
+    h('div', { className: 'issue-actions' }, copy, h('span', { className: 'muted small' }, `Save it as a .patch file and run git apply, or use npx reviewmap ship --fix.`)),
+  );
+}
+
 export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipReportDeps) {
+  const all = deps.project ? fixFindings(deps.project, r.findings) : undefined;
+  const patches = new Map<ShipFinding, { text: string; after: string[] }>();
+  if (deps.project && all)
+    for (const f of all.fixed) {
+      const one = fixFindings(deps.project, [f]);
+      patches.set(f, { text: unifiedDiff(one.changes), after: one.after });
+    }
+  const fixesBtn = all?.changes.length && deps.download ? h('button', { className: 'btn', type: 'button', title: 'One patch with every ready-made fix. Apply it with git apply.' }, `Download ${all.fixed.length} fix${all.fixed.length === 1 ? '' : 'es'}`) : null;
+  fixesBtn?.addEventListener('click', () => deps.download!(PATCH_FILE, unifiedDiff(all!.changes)));
   const n = (s: ShipSeverity) => r.findings.filter((f) => f.severity === s).length;
   const worst = SEVERITY_ORDER.find((s) => n(s));
   document.title = `${r.score}/100: ${r.project} · Launch check`;
@@ -233,7 +273,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
             SEVERITY_ORDER.filter((s) => n(s)).map((s) => h('span', { className: 'sev-count' }, chip(s), ` ${n(s)}`)),
           ),
         ),
-        h('div', { className: 'summary-actions ship-actions' }, fixAll, share, badge, again),
+        h('div', { className: 'summary-actions ship-actions' }, fixAll, fixesBtn, share, badge, again),
       ),
       h(
         'div',
@@ -242,7 +282,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
           'div',
           { className: 'issues' },
           r.findings.length
-            ? r.findings.map((f, i) => findingCard(f, i, deps))
+            ? r.findings.map((f, i) => findingCard(f, i, deps, patches.get(f)))
             : h(
                 'div',
                 { className: 'all-clear' },

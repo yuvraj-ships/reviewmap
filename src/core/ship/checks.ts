@@ -282,6 +282,7 @@ const databaseRules: Check = {
       const sqlFiles = c.files.filter((f) => /\.sql$/i.test(f.path) && !f.test).sort((a, b) => a.path.localeCompare(b.path));
       const created = new Map<string, { f: Scanned; line: number }>();
       const rls = new Map<string, boolean>();
+      const policies = new Map<string, ShipFinding>();
       for (const f of sqlFiles) {
         const text = sqlStrip(f.text);
         const lineOf = (idx: number) => text.slice(0, idx).split('\n').length;
@@ -292,39 +293,45 @@ const databaseRules: Check = {
         for (const m of text.matchAll(/alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:"?public"?\.)?"?[a-z_][\w]*"?)\s+(enable|disable)\s+row\s+level\s+security/gi)) {
           rls.set(tableName(m[1]!), m[2]!.toLowerCase() === 'enable');
         }
-        for (const m of text.matchAll(/create\s+policy\s+("[^"]+"|\S+)\s+on\s+((?:"?public"?\.)?"?[a-z_][\w]*"?)([\s\S]*?);/gi)) {
-          const body = m[3]!.toLowerCase();
+        for (const m of text.matchAll(/(create|drop)\s+policy\s+(?:if\s+exists\s+)?("[^"]+"|\S+)\s+on\s+((?:"?public"?\.)?"?[a-z_][\w]*"?)([\s\S]*?);/gi)) {
+          const name = m[2]!;
+          const table = tableName(m[3]!);
+          // A later migration can drop or replace a policy; only the last version counts.
+          const key = `${table}|${name.replace(/"/g, '')}`;
+          policies.delete(key);
+          if (m[1]!.toLowerCase() === 'drop') continue;
+          const body = m[4]!.toLowerCase();
           if (/\bto\s+service_role\b/.test(body)) continue;
           const forWhat = /\bfor\s+(all|select|insert|update|delete)\b/.exec(body)?.[1] ?? 'all';
           const open = /using\s*\(\s*true\s*\)|with\s+check\s*\(\s*true\s*\)/.test(body);
           if (!open) continue;
-          const table = tableName(m[2]!);
           const line = lineOf(m.index ?? 0);
           if (forWhat !== 'select') {
-            out.push({
+            policies.set(key, {
               check: 'database-rules',
               severity: 'critical',
               title: `Anyone can ${forWhat === 'all' ? 'change' : forWhat} rows in “${table}”`,
-              what: `The policy ${m[1]} allows ${forWhat === 'all' ? 'every action' : forWhat} with a rule of “true”, which means anyone, including people who aren’t logged in, using the public key from your website.`,
+              what: `The policy ${name} allows ${forWhat === 'all' ? 'every action' : forWhat} with a rule of “true”, which means anyone, including people who aren’t logged in, using the public key from your website.`,
               fix: ['Change the policy so it checks the user, for example using (auth.uid() = user_id).', 'Allow writes only to logged-in users and only on their own rows.'],
-              prompt: `In my Supabase migration ${at(f.path, line)}, the policy ${m[1]} on the table "${table}" uses "true", so anyone can ${forWhat === 'all' ? 'insert, update and delete' : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
+              prompt: `In my Supabase migration ${at(f.path, line)}, the policy ${name} on the table "${table}" uses "true", so anyone can ${forWhat === 'all' ? 'insert, update and delete' : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
               path: f.path,
               line,
             });
           } else if (SENSITIVE_TABLE.test(table)) {
-            out.push({
+            policies.set(key, {
               check: 'database-rules',
               severity: 'medium',
               title: `Anyone can read every row in “${table}”`,
-              what: `The policy ${m[1]} lets anyone read the whole table. That’s fine for public content, but “${table}” sounds like it may hold personal data.`,
+              what: `The policy ${name} lets anyone read the whole table. That’s fine for public content, but “${table}” sounds like it may hold personal data.`,
               fix: ['If the table holds private data, change the policy to using (auth.uid() = user_id) or similar.', 'If the data is meant to be public, you can ignore this.'],
-              prompt: `In my Supabase migration ${at(f.path, line)}, the select policy ${m[1]} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
+              prompt: `In my Supabase migration ${at(f.path, line)}, the select policy ${name} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
               path: f.path,
               line,
             });
           }
         }
       }
+      out.push(...policies.values());
       for (const [table, { f, line }] of created) {
         if (rls.get(table) === true) continue;
         const disabled = rls.get(table) === false;

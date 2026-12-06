@@ -11,6 +11,7 @@ import { SITE } from '../summary.js';
 
 export { CONFIDENCE_LABEL, CONFIDENCE_TEXT, confidenceOf } from './confidence.js';
 
+export { canFix, fixFindings, unifiedDiff, type FileChange, type FixResult } from './patches.js';
 export { checkLive, scriptsIn, siteUrl, type Fetched, type Get, type LiveResult } from './live.js';
 
 export * from './types.js';

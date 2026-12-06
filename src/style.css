@@ -1623,3 +1623,55 @@ body.dragging.ship-mode .drop-zone,
   color: var(--muted);
   margin: 10px 0 4px;
 }
+
+/* Ready-made fixes */
+.ready-fix {
+  margin: 14px 0 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+}
+.ready-fix summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.ready-tag {
+  color: var(--add);
+  font-weight: 600;
+}
+.ready-fix .issue-actions {
+  margin-top: 10px;
+  align-items: center;
+}
+.ready-after {
+  margin: 10px 0 0;
+  padding-left: 18px;
+}
+.diff-view {
+  margin: 10px 0 0;
+  padding: 10px 0;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font: 0.76rem/1.55 var(--mono);
+  overflow-x: auto;
+  max-height: 360px;
+}
+.diff-view span {
+  display: block;
+  padding: 0 12px;
+  white-space: pre;
+}
+.diff-view .d-add {
+  background: var(--add-bg);
+  color: var(--add);
+}
+.diff-view .d-del {
+  background: var(--del-bg);
+  color: var(--del);
+}
+.diff-view .d-meta {
+  color: var(--faint);
+}

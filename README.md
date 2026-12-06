@@ -51,7 +51,7 @@ One button copies a single prompt that fixes everything, most important first. S
 Three ways to run it:
 
 - **In the browser:** [drop your project folder](https://yuvraj-ships.github.io/reviewmap/#/ship) or paste a public GitHub repo link. Nothing is uploaded.
-- **In a terminal:** `npx reviewmap ship` (add `--format prompt` to get the fix-everything prompt, or `--fail-on high` for CI)
+- **In a terminal:** `npx reviewmap ship` (add `--fix` to apply the ready-made fixes, `--format prompt` to get the fix-everything prompt, or `--fail-on high` for CI)
 - **From your coding agent:** the MCP server's `check_launch` tool
 
 **Check your live site too.** `npx reviewmap ship --url your-site.com` asks your deployed site for the files bots look for
@@ -78,6 +78,26 @@ When you've checked one and it's fine, mark it, with a reason, so it stops count
 - **VS Code:** use the quick fix (the light bulb) on the line.
 
 Marked problems are listed under "Marked as fine" in every report, so nothing is hidden silently.
+
+### Ready-made fixes
+
+Some problems have one safe fix, so the check writes it for you instead of only giving you a prompt:
+
+- `.env` files git doesn't ignore: adds `.env*` and `!.env.example` to `.gitignore`
+- Supabase tables without Row Level Security: turns it on, with policies so each user sees and changes only their own rows (only when it can tell which column holds the owner)
+- Policies that let anyone write: replaces them with owner-only ones, and keeps reads as they were
+- Views that skip Row Level Security: `security_invoker = true`
+- `security definer` functions anyone can call: only the server can call them now
+- A Next.js version whose middleware can be skipped: the fixed version of the same major release
+- Misspelled packages: the real name, in `package.json` and in your imports
+
+Database fixes go into one new migration file; your old migrations are never edited. Everything else still has a prompt
+for your AI tool.
+
+- **Web:** open **Ready-made fix** on a problem to see the change, or **Download fixes** for one `.patch` file, then run `git apply reviewmap-fixes.patch`.
+- **Terminal:** `npx reviewmap ship --fix` applies them and tells you what to do next (like `npm install` or `supabase db push`). `--format patch` prints them without changing anything.
+
+Read the change before you commit it, like any other change.
 
 ### Badge
 
@@ -390,7 +410,6 @@ npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 
 ## Next
 
-- [ ] Fix patches: a ready-made change for the common problems, not just a prompt
 - [ ] A rough monthly bill estimate for AI and cloud calls
 - [ ] "Will it break?": slow networks, a phone going to sleep mid-request, a double-tapped pay button
 - [ ] Share a report by link, with nothing uploaded
