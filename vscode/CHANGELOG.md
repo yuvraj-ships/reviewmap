@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+Uses the Review Map 1.12 engine: fewer false alarms on database policies that a later migration drops, and the latest
+launch check fixes.
+
 ## 0.2.0
 
 Launch check: how sure each problem is, a quick fix to mark one as fine (saved in `.reviewmap.json`), and the new
