@@ -295,12 +295,17 @@ jobs:
   map:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: yuvraj-ships/reviewmap@v1
 ```
 
 It posts one comment with the review order and checklist and updates the same comment on every push.
 It marks the riskiest lines in the Files changed tab and writes the report to the job summary.
-It reads the diff through the GitHub API, so it never runs code from the pull request.
+
+With `actions/checkout` before it, the comment also has the launch check, "Will it break?" and the AI calls (with a
+rough cost) for the files the pull request changes, so a leaked key or an open database is caught in review, not after
+launch. Problems in files the pull request doesn't touch are left out. The files are only read, never run. Without
+checkout it still works from the diff alone.
 
 | Input | Default | |
 | --- | --- | --- |
@@ -311,9 +316,10 @@ It reads the diff through the GitHub API, so it never runs code from the pull re
 | `scope` | `true` | List files that don't look related to the PR title and description |
 | `split` | `true` | Suggest how to split pull requests that are too big to review well |
 | `describe` | `true` | When the PR has no description, include a drafted one in the comment |
+| `launch-check` | `true` | Launch check, "Will it break?" and AI costs for the changed files (needs `actions/checkout`) |
 | `token` | `github.token` | |
 
-Outputs: `level`, `minutes`, `files-to-review`, `flags`, `out-of-scope`.
+Outputs: `level`, `minutes`, `files-to-review`, `flags`, `out-of-scope`, `launch-findings`, `blocked`.
 
 Pull requests from forks get a read-only token, so there's no comment for those. The report is still in the job summary.
 
@@ -321,6 +327,34 @@ Pull requests from forks get a read-only token, so there's no comment for those.
 file by file. It compares the reviewed changes with the current ones, so a rebase or a merge from main doesn't show up as new work.
 
 The Action reads `.reviewmap.json` from the base branch, not from the pull request, so a pull request can't loosen its own checks.
+
+### Team rules
+
+Put the rules your team agrees on in `.reviewmap.json`, and the Action applies them to every pull request:
+
+```json
+{
+  "team": {
+    "reviewers": [
+      { "paths": ["src/billing/**"], "people": ["alice", "acme/payments"], "when": "high" }
+    ],
+    "checklists": [
+      { "paths": ["db/migrations/**"], "items": ["Tried the migration on a copy of production", "Has a way back"] }
+    ],
+    "block": { "level": "critical", "launch": "high", "cheat": "high", "breaks": "high" }
+  }
+}
+```
+
+- **reviewers:** when a file matching `paths` changes and is rated at least `when` (default `high`), the Action asks those
+  people to review and names them in the comment. Use a GitHub login, or `org/team` for a team. The author is never asked.
+- **checklists:** things to check by hand when matching files change. They show as tick boxes in the comment, and ticks
+  stay ticked when the comment updates.
+- **block:** fail the check when the change is rated at least `level`, or the launch check, "Did the AI cheat?" or
+  "Will it break?" finds a problem at least that bad in the changed files. The comment says why. Make the check required
+  in branch protection to stop the merge.
+
+Asking for reviewers needs `pull-requests: write`, and the people need access to the repo. Teams need a token that can read the org.
 
 ### Command line
 
@@ -393,7 +427,8 @@ Put a `.reviewmap.json` in the root of your repo. Every part is optional.
   ],
   "allow": [
     { "check": "money", "path": "app/api/checkout/route.ts", "reason": "Prices are looked up again in priceOf()" }
-  ]
+  ],
+  "team": { "block": { "launch": "critical" } }
 }
 ```
 
@@ -404,6 +439,7 @@ Put a `.reviewmap.json` in the root of your repo. Every part is optional.
 | `watch` | Paths your team cares about. Any change there is rated at least this level. |
 | `custom` | Your own checks: a regular expression tested on each added line (`"on": "del"` for removed lines), optionally only in some `paths`. |
 | `allow` | Launch check problems you've checked and marked as fine: a `check` id, optionally a `path` (pattern) and part of the `title`, and a `reason` (required). |
+| `team` | Reviewers to ask, checklists and block rules for pull requests. See [Team rules](#team-rules). |
 
 Rule ids are in [`src/core/rules.ts`](src/core/rules.ts) and [`src/core/cheat.ts`](src/core/cheat.ts), and every finding shows its id in `--format json`. Mistakes in the file are
 reported as warnings and the rest still applies. The CLI, MCP server, Action and web app all read it.

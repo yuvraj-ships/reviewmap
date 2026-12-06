@@ -17,6 +17,8 @@ import { describeChanges } from '../core/describe.js';
 import { planSplit } from '../core/split.js';
 import { checkScope } from '../core/scope.js';
 import { formatScopeMarkdown, formatSplitMarkdown } from './extras.js';
+import { collectProject } from './ship.js';
+import { blockReasons, prChecks, prChecksMarkdown, reviewerRequest, teamMarkdown, teamPlan, type PrChecks } from './prcomment.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -40,7 +42,7 @@ const setOutput = (name: string, value: string) => {
 };
 
 interface PullEvent {
-  pull_request?: { number: number; title?: string; body?: string | null; base: { sha: string }; head: { sha: string } };
+  pull_request?: { number: number; title?: string; body?: string | null; user?: { login?: string }; base: { sha: string }; head: { sha: string } };
   repository?: { private?: boolean };
 }
 
@@ -105,15 +107,31 @@ async function getDiff(repo: string, pr: NonNullable<PullEvent['pull_request']>,
   }
 }
 
-async function upsertComment(repo: string, num: number, token: string, body: string): Promise<'created' | 'updated'> {
-  let existing: number | undefined;
-  for (let page = 1; page <= 10 && existing === undefined; page++) {
+async function findComment(repo: string, num: number, token: string): Promise<{ id: number; body: string } | undefined> {
+  for (let page = 1; page <= 10; page++) {
     const res = await api(`/repos/${repo}/issues/${num}/comments?per_page=100&page=${page}`, token);
     if (!res.ok) throw Object.assign(new Error(`listing comments failed (${res.status})`), { status: res.status });
     const list = (await res.json()) as { id: number; body?: string }[];
-    existing = list.find((c) => c.body?.includes(MARKER))?.id;
+    const hit = list.find((c) => c.body?.includes(MARKER));
+    if (hit) return { id: hit.id, body: hit.body ?? '' };
     if (list.length < 100) break;
   }
+  return undefined;
+}
+
+/** Is the workspace checked out at this pull request? (Either its head, or GitHub's merge commit for it.) */
+function checkedOut(dir: string, headSha: string): boolean {
+  const rev = (r: string) => {
+    try {
+      return execFileSync('git', ['rev-parse', r], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+      return '';
+    }
+  };
+  return rev('HEAD') === headSha || rev('HEAD^2') === headSha;
+}
+
+async function upsertComment(repo: string, num: number, token: string, body: string, existing?: number): Promise<'created' | 'updated'> {
   const res = existing
     ? await api(`/repos/${repo}/issues/comments/${existing}`, token, { method: 'PATCH', body: JSON.stringify({ body }) })
     : await api(`/repos/${repo}/issues/${num}/comments`, token, { method: 'POST', body: JSON.stringify({ body }) });
@@ -153,11 +171,42 @@ async function run(): Promise<void> {
   const splitPart = plan?.worth ? `\n<details><summary>Too big to review well? A way to split it</summary>\n\n${formatSplitMarkdown(plan)}\nMake the branches locally with \`npx reviewmap split --commands\`.\n</details>\n` : '';
   const emptyBody = !(pr.body ?? '').replace(/<!--[\s\S]*?-->/g, '').trim();
   const describePart = bool('describe', true) && emptyBody ? `\n<details><summary>This pull request has no description. Here's a draft</summary>\n\n${describeChanges(r, { credit: false })}\n</details>\n` : '';
+  const blobBase = `${server}/${repo}/blob/${pr.head.sha}/`;
+
+  // Launch check, "will it break?" and AI costs, for the files this PR changes. Needs the code checked out;
+  // the files are only read, never run. The base branch's config is used, so a PR can't allow its own problems.
+  let checks: PrChecks | undefined;
+  let checksPart = '';
+  if (bool('launch-check', true)) {
+    const ws = process.env.GITHUB_WORKSPACE;
+    if (ws && checkedOut(ws, pr.head.sha)) {
+      try {
+        checks = prChecks(collectProject(ws), config, new Set(r.files.map((f) => f.file.path)));
+        checksPart = '\n' + prChecksMarkdown(checks, { blobBase });
+      } catch (err) {
+        command('warning', `Skipped the launch check: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    } else checksPart = '\n_Add `actions/checkout` before this step to include the launch check for the files this pull request changes._\n';
+  }
+
+  // Team rules from the base branch's .reviewmap.json.
+  let existing: { id: number; body: string } | undefined;
+  // Read the old comment first, for its ticks. If that fails, posting is skipped below with the reason.
+  let listError: unknown;
+  if (bool('comment', true))
+    existing = await findComment(repo, pr.number, token).catch((err: unknown) => {
+      listError = err;
+      return undefined;
+    });
+  const team = teamPlan(config.team, r.files.map((f) => ({ path: f.file.path, level: f.level })), pr.user?.login);
+  const blocked = blockReasons(config.team.block, { level: r.level, launch: checks?.launch ?? [], cheat: cheats.findings, breaks: checks?.breaks ?? [] });
+  const teamPart = teamMarkdown(team, blocked, existing?.body);
+
   const body = sincePart + cheatPart + scopePart + formatMarkdown(r, {
     marker: MARKER,
-    blobBase: `${server}/${repo}/blob/${pr.head.sha}/`,
+    blobBase,
     mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : undefined,
-  }) + splitPart + describePart;
+  }) + (teamPart ? '\n' + teamPart : '') + checksPart + splitPart + describePart;
 
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, '') + '\n');
   process.stdout.write(`${LEVEL_LABEL[r.level]}: ${verdict(r)}\n`);
@@ -176,7 +225,8 @@ async function run(): Promise<void> {
 
   if (bool('comment', true)) {
     try {
-      const how = await upsertComment(repo, pr.number, token, body);
+      if (listError) throw listError;
+      const how = await upsertComment(repo, pr.number, token, body, existing?.id);
       process.stdout.write(`Comment ${how}.\n`);
     } catch (err) {
       const status = (err as { status?: number }).status;
@@ -189,7 +239,25 @@ async function run(): Promise<void> {
     }
   }
 
+  const ask = reviewerRequest(team);
+  if (ask.reviewers.length || ask.team_reviewers.length) {
+    const who = [...team.reviewers.keys()].join(', ');
+    try {
+      const res = await api(`/repos/${repo}/pulls/${pr.number}/requested_reviewers`, token, { method: 'POST', body: JSON.stringify(ask) });
+      if (res.ok) process.stdout.write(`Asked for reviews from ${who}.\n`);
+      else
+        command(
+          'warning',
+          `Couldn't ask ${who} to review (GitHub answered ${res.status}). They need access to the repository, and the job needs permissions: pull-requests: write. Teams need a token with org read access.`,
+        );
+    } catch (err) {
+      command('warning', `Couldn't ask ${who} to review: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   setOutput('level', r.level);
+  setOutput('launch-findings', String(checks?.launch.length ?? 0));
+  setOutput('blocked', blocked.length ? 'true' : 'false');
   setOutput('minutes', String(r.minutes));
   setOutput('files-to-review', String(reviewOrder(r).length));
   setOutput('out-of-scope', String(scopePart ? scope!.unrelated.length : 0));
@@ -197,6 +265,10 @@ async function run(): Promise<void> {
 
   if (failOn !== 'none' && atLeast(r, failOn)) {
     command('error', `Review Map rated this pull request "${LEVEL_LABEL[r.level]}" (${r.level}), which meets fail-on: ${failOn}.`);
+    process.exitCode = 1;
+  }
+  if (blocked.length) {
+    command('error', `Blocked by the team's rules in ${CONFIG_FILE}: ${blocked.join('; ')}.`);
     process.exitCode = 1;
   }
 }

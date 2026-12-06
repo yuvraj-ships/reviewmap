@@ -1,0 +1,3 @@
+{
+  "ignore": ["action/index.mjs", "lib/"]
+}

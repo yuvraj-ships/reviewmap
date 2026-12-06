@@ -30,6 +30,9 @@ inputs:
   describe:
     description: When the pull request has no description, include a drafted one in the comment.
     default: 'true'
+  launch-check:
+    description: Run the launch check, "will it break?" and the AI cost check on the files the pull request changes. Needs actions/checkout first. Files are read, never run.
+    default: 'true'
 
 outputs:
   level:
@@ -42,6 +45,10 @@ outputs:
     description: Number of things flagged.
   out-of-scope:
     description: Number of files that don't look related to the pull request description.
+  launch-findings:
+    description: Launch check problems in the files the pull request changes.
+  blocked:
+    description: true when the team rules in .reviewmap.json block this pull request.
 
 runs:
   using: node24
