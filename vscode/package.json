@@ -1,6 +1,6 @@
 {
   "name": "reviewmap",
-  "displayName": "Review Map",
+  "displayName": "Review Map by Ships Free",
   "description": "See which changes need a careful look before you read the diff. Catches coding agents that cheat or wander off task, writes your PR description, and checks if your app is safe to launch. Rule-based, nothing uploaded.",
   "version": "0.2.1",
   "publisher": "yuvraj-ships",
