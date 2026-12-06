@@ -1740,3 +1740,49 @@ body.dragging.ship-mode .drop-zone,
     grid-column: 1 / -1;
   }
 }
+
+/* Will it break? */
+.break-section {
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line-2);
+}
+.break-title {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+.break-section > .muted {
+  margin: 0 0 18px;
+  max-width: 62ch;
+}
+.break-try-label {
+  margin-top: 22px;
+}
+.try-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.try-list li {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.try-list label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  cursor: pointer;
+  align-items: start;
+}
+.try-list input {
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+.try-list strong {
+  display: block;
+  font-weight: 600;
+}
+.try-list input:checked + span {
+  opacity: 0.55;
+}

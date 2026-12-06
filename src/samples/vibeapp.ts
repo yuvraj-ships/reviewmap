@@ -47,6 +47,10 @@ export function vibeApp(): Project {
       text: `'use client';\nimport { useEffect, useState } from 'react';\nimport { useSession } from 'next-supabase-secure-auth';\nimport { supabase } from '../lib/supabase';\n\nexport function SavedRecipes() {\n  const { user } = useSession();\n  const [recipes, setRecipes] = useState<{ id: string; title: string }[]>([]);\n  useEffect(() => {\n    supabase.from('recipes').select('id, title').eq('user_id', user.id).then(({ data }) => setRecipes(data ?? []));\n  });\n  return <ul>{recipes.map((r) => <li key={r.id}>{r.title}</li>)}</ul>;\n}\n`,
     },
     {
+      path: 'components/UpgradeButton.tsx',
+      text: `'use client';\n\nexport function UpgradeButton() {\n  async function upgrade() {\n    const res = await fetch('/api/checkout', { method: 'POST', body: JSON.stringify({ items: [{ name: 'Pro', price: 9, quantity: 1 }] }) });\n    const { url } = await res.json();\n    window.location.href = url;\n  }\n  return <button onClick={upgrade}>Upgrade to Pro</button>;\n}\n`,
+    },
+    {
       path: 'components/RecipeCard.tsx',
       text: `export function RecipeCard({ recipe }: { recipe: { title: string; body: string } }) {\n  return (\n    <article>\n      <h2>{recipe.title}</h2>\n      <div dangerouslySetInnerHTML={{ __html: recipe.body }} />\n    </article>\n  );\n}\n`,
     },

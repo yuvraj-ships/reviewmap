@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../core/config.js';
 import { estimateBill } from '../core/ship/bill.js';
 import { formatBillMarkdown } from './bill.js';
+import { checkResilience } from '../core/ship/resilience.js';
+import { formatBreakMarkdown } from './resilience.js';
 import { sinceReview } from '../core/interdiff.js';
 import { runShip } from '../core/ship/index.js';
 import { collectProject, formatShipForAgent } from './ship.js';
@@ -88,6 +90,17 @@ const TOOLS = [
         users: { type: 'number', description: 'Active users a day. Default 100.' },
         calls: { type: 'number', description: 'Times each user uses each AI feature a day. Default 3.' },
       },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'check_will_it_break',
+    title: 'Will it break?',
+    description:
+      'Check a project for things that break for real users rather than security holes: Stripe charges without an idempotency key, webhooks that add credits twice when Stripe retries, pay buttons that can be tapped twice, AI routes that can hit the hosting time limit, pages with no error handling on a bad connection, calls with no timeout, work not awaited in serverless handlers, and requests that can arrive out of order. Returns each problem with a fix, and a checklist to try by hand.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -194,6 +207,8 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
         return review(args.diff, 'the diff');
       case 'check_launch':
         return text(formatShipForAgent(runShip(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
+      case 'check_will_it_break':
+        return text(formatBreakMarkdown(checkResilience(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
       case 'estimate_bill':
         return text(
           formatBillMarkdown(

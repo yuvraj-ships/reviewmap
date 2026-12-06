@@ -11,6 +11,8 @@ import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoo
 import { serve } from './mcp.js';
 import { allFixesPrompt, badgeMarkdown, checkRegistries, checkSite, fixFindings, runShip, unifiedDiff, type Fetched, type ShipSeverity } from '../core/ship/index.js';
 import { estimateBill } from '../core/ship/bill.js';
+import { checkResilience } from '../core/ship/resilience.js';
+import { breakPrompt, formatBreakMarkdown, formatBreakText } from './resilience.js';
 import { formatBillMarkdown, formatBillText } from './bill.js';
 import { addAllowRule, allowRuleFor, applyFixes, collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
@@ -40,6 +42,7 @@ Usage
   reviewmap --since <commit>   only what changed since that commit's version of the branch
   reviewmap ship [folder]      launch check: is this app safe to put online?
   reviewmap bill [folder]      a rough monthly bill for the AI calls in your app
+  reviewmap break [folder]     will it break? double taps, repeated webhooks, slow networks
   reviewmap cheat              did the AI cheat? (skipped tests, weakened checks, loosened CI)
   reviewmap seatbelt --install stop Claude Code from running dangerous commands or cheating
   reviewmap describe           write a pull request description from the changes
@@ -79,6 +82,10 @@ AI bill (reviewmap bill)
       --users <n>        active users a day (default 100)
       --calls <n>        times each user uses each AI feature a day (default 3)
   -f, --format <name>    text (default), markdown or json
+
+Will it break? (reviewmap break)
+  -f, --format <name>    text (default), markdown (with a checklist), json, or prompt
+      --fail-on <level>  exit with code 1 at this level or above: low, medium or high
 
 Did the AI cheat? (reviewmap cheat)
   Takes the same inputs as reviewmap: --base, --staged, a .diff file, - for stdin, --pr <url>
@@ -127,6 +134,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (argv[0] === 'ship') return ship(argv.slice(1));
   if (argv[0] === 'bill') return bill(argv.slice(1));
+  if (argv[0] === 'break') return breaks(argv.slice(1));
   if (argv[0] === 'cheat') return cheat(argv.slice(1));
   if (argv[0] === 'seatbelt') return seatbelt(argv.slice(1));
   if (argv[0] === 'describe' || argv[0] === 'split' || argv[0] === 'scope') return extra(argv[0], argv.slice(1));
@@ -303,6 +311,37 @@ async function ship(argv: string[]): Promise<number> {
   else if (format === 'badge') process.stdout.write(badgeMarkdown(r) + '\n');
   else process.stdout.write(formatShipText(r, { color, all: values.all, fixable: new Set(fixes.fixed) }));
 
+  if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;
+  return 0;
+}
+
+function breaks(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      format: { type: 'string', short: 'f', default: 'text' },
+      'fail-on': { type: 'string' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const format = values.format!;
+  if (!['text', 'markdown', 'json', 'prompt'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json or prompt.`);
+  const failOn = values['fail-on'] as ShipSeverity | undefined;
+  if (failOn && !SHIP_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use low, medium or high.`);
+  if (positionals.length > 1) throw new UsageError('Give one folder at most.');
+  const r = checkResilience(collectProject(positionals[0] ?? '.'));
+  const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+  if (format === 'json') process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  else if (format === 'markdown') process.stdout.write(formatBreakMarkdown(r));
+  else if (format === 'prompt') process.stdout.write(breakPrompt(r) + '\n');
+  else process.stdout.write(formatBreakText(r, { color }));
   if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;
   return 0;
 }

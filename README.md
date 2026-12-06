@@ -119,6 +119,24 @@ Change the traffic with `--users 1000 --calls 2`. The web report shows the same 
 It's a rough number: it assumes about 500 tokens in and 400 out per call, at standard prices (the date they were
 checked is printed with it). Models it doesn't know are listed, not guessed.
 
+### Will it break?
+
+Some problems don't get your app hacked, they just break it for real people on real phones. `npx reviewmap break`
+(and the "Will it break?" section of the web report) looks for:
+
+- **Double charges.** Stripe payments, refunds and transfers created without an idempotency key, so a retry charges twice
+- **Webhooks that run twice.** Stripe resends webhooks; a handler that adds credits every time gives them twice
+- **Double taps.** A pay or order button that stays clickable while its request runs
+- **Time limits.** AI routes that wait for the whole answer, on hosts that stop requests after a time limit
+- **Bad connections.** Pages that fetch with no error handling, so they spin forever or crash on weak signal
+- **No timeout.** Server code that waits forever when another service is slow
+- **Work that silently doesn't happen.** Database writes and emails not awaited in serverless handlers
+- **Out-of-order answers.** Requests in useEffect that aren't cancelled, so an old answer can replace a new one
+
+It also gives you a short list to try by hand before launch (slow 4G, airplane mode mid-submit, pay and lock your
+phone, resend a webhook), picked for your app. `--format markdown` prints it as a checklist for an issue or PR. These
+don't change the launch check score.
+
 ### Badge
 
 `npx reviewmap ship --format badge` (or **Copy badge** on the web report) gives you Markdown for your README:
@@ -347,7 +365,7 @@ For Cursor, VS Code and other clients, add this to their MCP config:
 { "mcpServers": { "reviewmap": { "command": "npx", "args": ["-y", "reviewmap", "mcp"] } } }
 ```
 
-Tools: `review_changes` (the current repo, like the CLI, with an optional `since` commit), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `estimate_bill` (a rough monthly AI bill), `check_my_work` (did I cheat?), `check_scope` (did I stay on task?), `describe_changes` (a PR title and description), `plan_split` and `list_rules`.
+Tools: `review_changes` (the current repo, like the CLI, with an optional `since` commit), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `check_will_it_break`, `estimate_bill` (a rough monthly AI bill), `check_my_work` (did I cheat?), `check_scope` (did I stay on task?), `describe_changes` (a PR title and description), `plan_split` and `list_rules`.
 
 ### Browser extension
 
@@ -430,7 +448,6 @@ npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 
 ## Next
 
-- [ ] "Will it break?": slow networks, a phone going to sleep mid-request, a double-tapped pay button
 - [ ] Share a report by link, with nothing uploaded
 
 Ideas and bug reports are welcome in [issues](https://github.com/yuvraj-ships/reviewmap/issues).

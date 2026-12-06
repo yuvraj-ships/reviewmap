@@ -1,6 +1,7 @@
 /** The launch check pages: pick a project, then the report. */
 import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, badgeMarkdown, confidenceOf, findingKey, fixFindings, shareText, unifiedDiff, type AllowedFinding, type Project, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
 import { SITE } from '../core/summary.js';
+import { checkResilience, type ResilienceReport } from '../core/ship/resilience.js';
 import { callMonthly, findAiCalls, money, PRICES_CHECKED, type BillCall } from '../core/ship/bill.js';
 import { h } from './dom.js';
 
@@ -210,6 +211,24 @@ function readyFix(patch: { text: string; after: string[] }, deps: ShipReportDeps
   );
 }
 
+/** "Will it break?": problems for real users, and things to try by hand. Doesn't change the score. */
+function breakSection(rz: ResilienceReport, deps: ShipReportDeps) {
+  const cardDeps: ShipReportDeps = { ...deps, onFine: undefined };
+  return h(
+    'section',
+    { className: 'break-section', id: 'will-it-break' },
+    h('h2', { className: 'break-title' }, 'Will it break?'),
+    h('p', { className: 'muted' }, 'Not security: the things that go wrong for real people on real phones. Double taps, repeated webhooks, slow networks, a phone going to sleep. They don’t change the score.'),
+    rz.findings.length ? rz.findings.map((f, i) => findingCard(f, 1000 + i, cardDeps)) : h('p', { className: 'muted small' }, 'Nothing found in the code. Still worth trying the list below.'),
+    h('p', { className: 'label break-try-label' }, 'Try these by hand before you launch'),
+    h(
+      'ul',
+      { className: 'try-list' },
+      rz.tryIt.map((t) => h('li', {}, h('label', {}, h('input', { type: 'checkbox' }), h('span', {}, h('strong', {}, t.title), h('span', { className: 'muted small' }, t.how))))),
+    ),
+  );
+}
+
 /** The rough AI bill, with traffic you can change. */
 function billCard(calls: BillCall[]) {
   const users = h('input', { type: 'number', min: '0', step: '10', value: '100', className: 'bill-in', 'aria-label': 'Users a day' }) as HTMLInputElement;
@@ -252,6 +271,7 @@ function billCard(calls: BillCall[]) {
 
 export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipReportDeps) {
   const aiCalls = deps.project ? findAiCalls(deps.project) : [];
+  const rz = deps.project ? checkResilience(deps.project) : undefined;
   const all = deps.project ? fixFindings(deps.project, r.findings) : undefined;
   const patches = new Map<ShipFinding, { text: string; after: string[] }>();
   if (deps.project && all)
@@ -332,6 +352,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
                 h('h2', {}, 'Nothing to fix.'),
                 h('p', { className: 'muted' }, 'None of the checks found a problem. Have a look at the “check by hand” list, then ship it.'),
               ),
+          rz ? breakSection(rz, deps) : null,
         ),
         h(
           'aside',
