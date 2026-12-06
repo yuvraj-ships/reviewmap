@@ -1,7 +1,7 @@
 {
   "name": "reviewmap",
   "displayName": "Review Map by Ships Free",
-  "description": "See which changes need a careful look before you read the diff. Catches coding agents that cheat or wander off task, writes your PR description, and checks if your app is safe to launch. Rule-based, nothing uploaded.",
+  "description": "See which changes need a careful look before you read the diff. Spots when a coding agent skips tests or wanders off task, writes your PR description, and checks if your app is safe to launch. Rule-based, nothing uploaded.",
   "version": "0.2.1",
   "publisher": "yuvraj-ships",
   "license": "MIT",
@@ -29,11 +29,9 @@
     "diff",
     "git",
     "ai",
-    "claude code",
-    "copilot",
-    "cursor",
     "security",
-    "supabase"
+    "launch check",
+    "review"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -69,7 +67,7 @@
       { "command": "reviewmap.markFine", "title": "Mark a launch check problem as fine", "category": "Review Map" },
       { "command": "reviewmap.refresh", "title": "Refresh", "category": "Review Map", "icon": "$(refresh)" },
       { "command": "reviewmap.pickBase", "title": "Compare with…", "category": "Review Map", "icon": "$(git-compare)" },
-      { "command": "reviewmap.cheat", "title": "Did the AI cheat?", "category": "Review Map", "icon": "$(eye)" },
+      { "command": "reviewmap.cheat", "title": "Check the AI's work", "category": "Review Map", "icon": "$(eye)" },
       { "command": "reviewmap.scope", "title": "Did it stay on task?", "category": "Review Map" },
       { "command": "reviewmap.describe", "title": "Write a PR description", "category": "Review Map" },
       { "command": "reviewmap.split", "title": "Split a big change", "category": "Review Map" },
@@ -108,7 +106,7 @@
           "type": "string",
           "enum": ["off", "low", "medium", "high", "critical"],
           "default": "medium",
-          "description": "Show review flags at this level and above in the Problems panel and as squiggles in the editor. \"Did the AI cheat?\" findings are always shown unless this is off."
+          "description": "Show review flags at this level and above in the Problems panel and as squiggles in the editor. Findings about skipped or weakened tests are always shown unless this is off."
         },
         "reviewmap.refreshOnSave": {
           "type": "boolean",
