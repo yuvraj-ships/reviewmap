@@ -1,6 +1,7 @@
 /** The launch check pages: pick a project, then the report. */
 import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, badgeMarkdown, confidenceOf, findingKey, fixFindings, shareText, unifiedDiff, type AllowedFinding, type Project, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
 import { SITE } from '../core/summary.js';
+import { callMonthly, findAiCalls, money, PRICES_CHECKED, type BillCall } from '../core/ship/bill.js';
 import { h } from './dom.js';
 
 export interface ShipDeps {
@@ -209,7 +210,48 @@ function readyFix(patch: { text: string; after: string[] }, deps: ShipReportDeps
   );
 }
 
+/** The rough AI bill, with traffic you can change. */
+function billCard(calls: BillCall[]) {
+  const users = h('input', { type: 'number', min: '0', step: '10', value: '100', className: 'bill-in', 'aria-label': 'Users a day' }) as HTMLInputElement;
+  const uses = h('input', { type: 'number', min: '0', step: '1', value: '3', className: 'bill-in', 'aria-label': 'Times each user uses each AI feature a day' }) as HTMLInputElement;
+  const total = h('span', { className: 'bill-total' });
+  const rows = h('ul', { className: 'bill-rows' });
+  const abuse = calls.filter((c) => c.perCall !== undefined && (c.browser || c.unlimited)).reduce((n, c) => n + c.perCall! * (c.loop ? 10 : 1) * 86_400, 0);
+  const update = () => {
+    const u = Math.max(0, Number(users.value) || 0);
+    const k = Math.max(0, Number(uses.value) || 0);
+    total.textContent = money(calls.reduce((n, c) => n + callMonthly(c, u, k), 0));
+    rows.replaceChildren(
+      ...calls.map((c) =>
+        h(
+          'li',
+          {},
+          h('span', { className: 'mono small' }, `${c.path}:${c.line}`),
+          h('span', { className: 'bill-model' }, c.model ?? (c.modelFrom ? `set by ${c.modelFrom}` : 'model not found')),
+          h('span', { className: 'bill-cost' }, c.perCall === undefined ? 'price unknown' : `${money(callMonthly(c, u, k))} a month`),
+        ),
+      ),
+    );
+  };
+  users.addEventListener('input', update);
+  uses.addEventListener('input', update);
+  update();
+  const notes = [...new Set(calls.flatMap((c) => c.notes))];
+  return h(
+    'section',
+    { className: 'bill-card' },
+    h('p', { className: 'label' }, 'Rough AI bill'),
+    h('p', { className: 'bill-line' }, total, h('span', { className: 'muted' }, ' a month')),
+    h('p', { className: 'muted small bill-inputs' }, 'At ', users, ' users a day, each using every AI feature ', uses, ' times a day.'),
+    rows,
+    abuse > 0 ? h('p', { className: 'bill-abuse' }, `If someone abuses it: up to ${money(abuse)} a day.`, h('span', { className: 'muted small' }, ' One script, one request a second, on AI calls with no rate limit or a key in the browser.')) : null,
+    notes.length ? h('ul', { className: 'muted small bill-notes' }, notes.map((x) => h('li', {}, x))) : null,
+    h('p', { className: 'fine' }, `Standard prices, checked ${PRICES_CHECKED}. Assumes about 500 tokens in and 400 out per call. In a terminal: `, h('code', {}, 'npx reviewmap bill --users 1000')),
+  );
+}
+
 export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipReportDeps) {
+  const aiCalls = deps.project ? findAiCalls(deps.project) : [];
   const all = deps.project ? fixFindings(deps.project, r.findings) : undefined;
   const patches = new Map<ShipFinding, { text: string; after: string[] }>();
   if (deps.project && all)
@@ -281,6 +323,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
         h(
           'div',
           { className: 'issues' },
+          aiCalls.length ? billCard(aiCalls) : null,
           r.findings.length
             ? r.findings.map((f, i) => findingCard(f, i, deps, patches.get(f)))
             : h(

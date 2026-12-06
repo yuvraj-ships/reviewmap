@@ -10,6 +10,8 @@ import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js
 import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoot, type Changes } from './git.js';
 import { serve } from './mcp.js';
 import { allFixesPrompt, badgeMarkdown, checkRegistries, checkSite, fixFindings, runShip, unifiedDiff, type Fetched, type ShipSeverity } from '../core/ship/index.js';
+import { estimateBill } from '../core/ship/bill.js';
+import { formatBillMarkdown, formatBillText } from './bill.js';
 import { addAllowRule, allowRuleFor, applyFixes, collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
@@ -37,6 +39,7 @@ Usage
   reviewmap --since last       only what changed since you ran --mark (rebases are fine)
   reviewmap --since <commit>   only what changed since that commit's version of the branch
   reviewmap ship [folder]      launch check: is this app safe to put online?
+  reviewmap bill [folder]      a rough monthly bill for the AI calls in your app
   reviewmap cheat              did the AI cheat? (skipped tests, weakened checks, loosened CI)
   reviewmap seatbelt --install stop Claude Code from running dangerous commands or cheating
   reviewmap describe           write a pull request description from the changes
@@ -71,6 +74,11 @@ Launch check options (reviewmap ship)
       --url <site>       also check your deployed site: can anyone download its .env or
                          .git folder, and is a secret key in its JavaScript? Only use
                          this on sites you own
+
+AI bill (reviewmap bill)
+      --users <n>        active users a day (default 100)
+      --calls <n>        times each user uses each AI feature a day (default 3)
+  -f, --format <name>    text (default), markdown or json
 
 Did the AI cheat? (reviewmap cheat)
   Takes the same inputs as reviewmap: --base, --staged, a .diff file, - for stdin, --pr <url>
@@ -118,6 +126,7 @@ async function main(argv: string[]): Promise<number> {
     return -1; // keep running
   }
   if (argv[0] === 'ship') return ship(argv.slice(1));
+  if (argv[0] === 'bill') return bill(argv.slice(1));
   if (argv[0] === 'cheat') return cheat(argv.slice(1));
   if (argv[0] === 'seatbelt') return seatbelt(argv.slice(1));
   if (argv[0] === 'describe' || argv[0] === 'split' || argv[0] === 'scope') return extra(argv[0], argv.slice(1));
@@ -295,6 +304,39 @@ async function ship(argv: string[]): Promise<number> {
   else process.stdout.write(formatShipText(r, { color, all: values.all, fixable: new Set(fixes.fixed) }));
 
   if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;
+  return 0;
+}
+
+function bill(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      users: { type: 'string', default: '100' },
+      calls: { type: 'string', default: '3' },
+      format: { type: 'string', short: 'f', default: 'text' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const num = (v: string | undefined, name: string) => {
+    const x = Number(v?.replace(/[_,]/g, ''));
+    if (!Number.isFinite(x) || x < 0) throw new UsageError(`--${name} needs a number, like --${name} 500.`);
+    return x;
+  };
+  const format = values.format!;
+  if (!['text', 'markdown', 'json'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown or json.`);
+  if (positionals.length > 1) throw new UsageError('Give one folder at most.');
+  const b = estimateBill(collectProject(positionals[0] ?? '.'), { usersPerDay: num(values.users, 'users'), callsPerUser: num(values.calls, 'calls') });
+  const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+  if (format === 'json') process.stdout.write(JSON.stringify(b, null, 2) + '\n');
+  else if (format === 'markdown') process.stdout.write(formatBillMarkdown(b));
+  else process.stdout.write(formatBillText(b, { color }));
   return 0;
 }
 

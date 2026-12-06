@@ -2279,7 +2279,7 @@ function formatScopeMarkdown(s) {
 }
 
 // src/node/action.ts
-var VERSION = true ? "1.9.0" : "0.0.0-dev";
+var VERSION = true ? "1.10.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name2, fallback = "") => (process.env[`INPUT_${name2.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name2, fallback) => {

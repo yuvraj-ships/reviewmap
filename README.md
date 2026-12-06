@@ -99,6 +99,26 @@ for your AI tool.
 
 Read the change before you commit it, like any other change.
 
+### What will the AI cost?
+
+`npx reviewmap bill` finds every AI call in your app (OpenAI, Anthropic, Gemini, the Vercel AI SDK and more), works out
+which model it uses, and gives you a rough monthly bill:
+
+```text
+Rough monthly AI bill: $335
+At 1,000 users a day, each using every AI feature 2 times a day.
+
+app/api/generate/route.ts:7  gpt-5
+   $4.66 per 1,000 calls · $279 a month
+
+If someone abuses it: up to $482 a day (one script, one request a second)
+   app/api/generate/route.ts:7 has no rate limit, so one person with a script can call it as often as they like.
+```
+
+Change the traffic with `--users 1000 --calls 2`. The web report shows the same estimate with boxes you can change.
+It's a rough number: it assumes about 500 tokens in and 400 out per call, at standard prices (the date they were
+checked is printed with it). Models it doesn't know are listed, not guessed.
+
 ### Badge
 
 `npx reviewmap ship --format badge` (or **Copy badge** on the web report) gives you Markdown for your README:
@@ -327,7 +347,7 @@ For Cursor, VS Code and other clients, add this to their MCP config:
 { "mcpServers": { "reviewmap": { "command": "npx", "args": ["-y", "reviewmap", "mcp"] } } }
 ```
 
-Tools: `review_changes` (the current repo, like the CLI, with an optional `since` commit), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `check_my_work` (did I cheat?), `check_scope` (did I stay on task?), `describe_changes` (a PR title and description), `plan_split` and `list_rules`.
+Tools: `review_changes` (the current repo, like the CLI, with an optional `since` commit), `review_diff` (any diff text), `check_launch` (the launch check for the whole project), `estimate_bill` (a rough monthly AI bill), `check_my_work` (did I cheat?), `check_scope` (did I stay on task?), `describe_changes` (a PR title and description), `plan_split` and `list_rules`.
 
 ### Browser extension
 
@@ -410,7 +430,6 @@ npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 
 ## Next
 
-- [ ] A rough monthly bill estimate for AI and cloud calls
 - [ ] "Will it break?": slow networks, a phone going to sleep mid-request, a double-tapped pay button
 - [ ] Share a report by link, with nothing uploaded
 

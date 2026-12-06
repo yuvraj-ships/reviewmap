@@ -1675,3 +1675,68 @@ body.dragging.ship-mode .drop-zone,
 .diff-view .d-meta {
   color: var(--faint);
 }
+
+/* AI bill */
+.bill-card {
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+  background: var(--panel);
+}
+.bill-line {
+  margin: 4px 0 6px;
+}
+.bill-total {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.bill-inputs {
+  line-height: 2.2;
+}
+.bill-in {
+  width: 5.5em;
+  margin: 0 4px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.bill-rows {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.bill-rows li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 14px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  align-items: baseline;
+}
+.bill-model {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.bill-cost {
+  font-variant-numeric: tabular-nums;
+}
+.bill-abuse {
+  color: var(--critical);
+  font-weight: 600;
+}
+.bill-notes {
+  padding-left: 18px;
+}
+@media (max-width: 640px) {
+  .bill-rows li {
+    grid-template-columns: 1fr auto;
+  }
+  .bill-rows li .mono {
+    grid-column: 1 / -1;
+  }
+}

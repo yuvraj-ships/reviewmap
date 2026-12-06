@@ -10,6 +10,8 @@ import { changes, patchAt, repoRoot } from './git.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../core/config.js';
+import { estimateBill } from '../core/ship/bill.js';
+import { formatBillMarkdown } from './bill.js';
 import { sinceReview } from '../core/interdiff.js';
 import { runShip } from '../core/ship/index.js';
 import { collectProject, formatShipForAgent } from './ship.js';
@@ -71,6 +73,21 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'estimate_bill',
+    title: 'AI bill estimate',
+    description:
+      'Estimate the monthly bill for the AI calls in a project: which model each call uses, the cost per 1,000 calls, the monthly cost at a given traffic, and the worst case per day if someone scripts calls to routes with no rate limit or uses a key that is in the browser. Use it before choosing a model or launching an AI feature.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' },
+        users: { type: 'number', description: 'Active users a day. Default 100.' },
+        calls: { type: 'number', description: 'Times each user uses each AI feature a day. Default 3.' },
+      },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -177,6 +194,15 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
         return review(args.diff, 'the diff');
       case 'check_launch':
         return text(formatShipForAgent(runShip(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
+      case 'estimate_bill':
+        return text(
+          formatBillMarkdown(
+            estimateBill(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd), {
+              usersPerDay: typeof args.users === 'number' ? args.users : undefined,
+              callsPerUser: typeof args.calls === 'number' ? args.calls : undefined,
+            }),
+          ),
+        );
       case 'check_my_work': {
         const c = changes({ cwd: typeof args.path === 'string' && args.path ? args.path : cwd, base: typeof args.base === 'string' && args.base ? args.base : 'HEAD' });
         const r = detectCheats(c.diff, configAt(typeof args.path === 'string' && args.path ? args.path : cwd));
