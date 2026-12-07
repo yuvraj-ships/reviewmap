@@ -3,6 +3,7 @@ import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixes
 import { SITE } from '../core/summary.js';
 import { checkResilience, type ResilienceReport } from '../core/ship/resilience.js';
 import { callMonthly, findAiCalls, money, PRICES_CHECKED, type BillCall } from '../core/ship/bill.js';
+import { encodeShared, SHARE_PREFIX, toShared, type SharedShip } from '../core/share.js';
 import { h } from './dom.js';
 
 export interface ShipDeps {
@@ -287,8 +288,21 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
 
   const fixAll = h('button', { className: 'btn primary', type: 'button' }, r.findings.length ? 'Copy one prompt to fix everything' : 'Copy a double-check prompt');
   fixAll.addEventListener('click', () => void deps.copy(allFixesPrompt(r), 'Prompt'));
-  const share = h('button', { className: 'btn', type: 'button' }, 'Share result');
-  share.addEventListener('click', () => void deps.copy(shareText(r, deps.shareUrl ?? `${SITE}#/ship`), 'Summary (no code or paths)'));
+  // A link that opens this result. It's built in the browser and lives after the #, so nothing is uploaded.
+  const details = h('input', { type: 'checkbox' });
+  const link = async () => `${SITE}${SHARE_PREFIX}${await encodeShared(toShared(r, details.checked))}`;
+  const share = h('button', { className: 'btn', type: 'button', title: 'A link that opens this result. No code is in it.' }, 'Copy share link');
+  share.addEventListener('click', () => void link().then((url) => deps.copy(url, details.checked ? 'Link (with file names)' : 'Link (no code or file names)')));
+  const post = h('button', { className: 'btn', type: 'button' }, 'Post on X');
+  post.addEventListener('click', () =>
+    void link().then((url) => window.open(`https://x.com/intent/post?text=${encodeURIComponent(shareText(r, url))}`, '_blank', 'noopener')),
+  );
+  const shareOpts = h(
+    'label',
+    { className: 'share-opt muted small' },
+    details,
+    ' Include file names in the link (for your team, not for posting)',
+  );
   const badge = h('button', { className: 'btn', type: 'button', title: 'Markdown for your README, showing this score' }, 'Copy badge');
   badge.addEventListener('click', () => void deps.copy(badgeMarkdown(r), 'Badge'));
   const again = h('button', { className: 'btn', type: 'button' }, 'Check another');
@@ -335,7 +349,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
             SEVERITY_ORDER.filter((s) => n(s)).map((s) => h('span', { className: 'sev-count' }, chip(s), ` ${n(s)}`)),
           ),
         ),
-        h('div', { className: 'summary-actions ship-actions' }, fixAll, fixesBtn, share, badge, again),
+        h('div', { className: 'summary-actions ship-actions' }, fixAll, fixesBtn, share, post, badge, again, shareOpts),
       ),
       h(
         'div',
@@ -384,5 +398,83 @@ function allowedBlock(list: AllowedFinding[], deps: ShipReportDeps) {
     }),
     deps.markedHere?.size ? h('p', { className: 'muted small' }, 'Marks made here are saved in this browser only. Add them to .reviewmap.json in your repo so the CLI, the Action and your team see them too.') : null,
     deps.markedHere?.size ? copyJson : null,
+  );
+}
+
+/** What someone sees when they open a share link: the summary, and a way to check their own app. */
+export function renderSharedShip(app: HTMLElement, s: SharedShip, deps: { checkMine: () => void }) {
+  const n = (sev: ShipSeverity) => s.findings.filter((f) => f.s === sev).length;
+  const worst = SEVERITY_ORDER.find((sev) => n(sev));
+  const tone = worst === 'critical' ? 'bad' : worst === 'high' ? 'warn' : 'good';
+  document.title = `${s.score}/100${s.project ? `: ${s.project}` : ''} · Shared launch check`;
+
+  const mine = h('button', { className: 'btn primary', type: 'button' }, 'Check your own app');
+  mine.addEventListener('click', deps.checkMine);
+  const meta = [s.project, s.stack.join(', '), s.scanned ? `${s.scanned} files checked` : '', s.date ? `checked ${s.date}` : ''].filter(Boolean).join(' · ');
+
+  app.replaceChildren(
+    h(
+      'section',
+      { className: 'ship-report wrap' },
+      h('p', { className: 'shared-note muted small' }, 'Someone shared this launch check result with you. It’s a summary: no code was shared, and the link was made in their browser.'),
+      h(
+        'header',
+        { className: `ship-summary tone-${tone}` },
+        h('div', { className: 'score' }, h('span', { className: 'score-n' }, String(s.score)), h('span', { className: 'score-of' }, '/100')),
+        h(
+          'div',
+          { className: 'ship-summary-main' },
+          h('h1', { className: 'verdict' }, s.verdict),
+          meta ? h('p', { className: 'muted small mono' }, meta) : null,
+          h('div', { className: 'meter', role: 'img', 'aria-label': `Score ${s.score} out of 100` }, h('span', { className: `meter-fill ${tone}`, style: `width:${Math.max(2, s.score)}%` })),
+          h('div', { className: 'sev-counts' }, SEVERITY_ORDER.filter((sev) => n(sev)).map((sev) => h('span', { className: 'sev-count' }, chip(sev), ` ${n(sev)}`))),
+        ),
+        h('div', { className: 'summary-actions ship-actions' }, mine),
+      ),
+      h(
+        'div',
+        { className: 'ship-layout' },
+        h(
+          'div',
+          { className: 'issues' },
+          s.findings.length
+            ? h(
+                'ul',
+                { className: 'shared-list' },
+                s.findings.map((f) => h('li', {}, chip(f.s), ' ', ...withCode(f.t), f.p ? h('span', { className: 'muted small mono' }, ` ${f.p}${f.l ? `:${f.l}` : ''}`) : null)),
+              )
+            : h('div', { className: 'all-clear' }, h('h2', {}, 'Nothing to fix.'), h('p', { className: 'muted' }, 'None of the checks found a problem.')),
+          h(
+            'div',
+            { className: 'shared-cta' },
+            h('h2', {}, 'Is your app safe to put online?'),
+            h('p', { className: 'muted' }, 'The launch check finds leaked keys, open databases, API routes anyone can call and surprise bills, and gives you a prompt to fix each one with AI. Free, no account, and your code never leaves your browser.'),
+            (() => {
+              const b = h('button', { className: 'btn primary', type: 'button' }, 'Check your own app');
+              b.addEventListener('click', deps.checkMine);
+              return b;
+            })(),
+          ),
+        ),
+        h(
+          'aside',
+          { className: 'ship-side' },
+          h('p', { className: 'label' }, 'Checks'),
+          h(
+            'ul',
+            { className: 'check-list' },
+            s.checks.map((c) =>
+              h(
+                'li',
+                { className: `check-${c.st}` },
+                h('span', { className: 'check-mark', 'aria-hidden': 'true' }, c.st === 'pass' ? '✓' : c.st === 'fail' ? String(c.c) : '–'),
+                h('span', {}, c.n, c.st === 'skip' ? h('span', { className: 'muted' }, ' (not used)') : null),
+              ),
+            ),
+          ),
+          h('p', { className: 'fine' }, 'Anyone can make a link like this, so treat the score as what the sender saw, not a guarantee.'),
+        ),
+      ),
+    ),
   );
 }

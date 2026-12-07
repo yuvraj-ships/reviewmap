@@ -138,6 +138,14 @@ It also gives you a short list to try by hand before launch (slow 4G, airplane m
 phone, resend a webhook), picked for your app. `--format markdown` prints it as a checklist for an issue or PR. These
 don't change the launch check score.
 
+### Share your result
+
+**Copy share link** on the report makes a link that opens your result for anyone: the score, each problem and the checks.
+The result is packed into the part of the link after the `#`, which browsers never send to a server, so nothing is
+uploaded and the link works forever. It never has code in it. File paths and routes are left out unless you tick
+"Include file names", which is meant for sending to your team, not for posting. **Post on X** opens a post with the
+link ready.
+
 ### Badge
 
 `npx reviewmap ship --format badge` (or **Copy badge** on the web report) gives you Markdown for your README:
@@ -486,7 +494,7 @@ npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 
 ## Next
 
-- [ ] Share a report by link, with nothing uploaded
+- [ ] VS Code: apply the ready-made fixes, and show the AI bill and "Will it break?" in the editor
 
 Ideas and bug reports are welcome in [issues](https://github.com/yuvraj-ships/reviewmap/issues).
 

@@ -11,7 +11,8 @@ import { squarify } from './ui/treemap.js';
 import { $, h } from './ui/dom.js';
 import { checkRegistries, findingKey, markFine, runShip, unmarkFine, type Project, type ShipFinding, type ShipReport } from './core/ship/index.js';
 import { vibeApp } from './samples/vibeapp.js';
-import { renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
+import { renderSharedShip, renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
+import { decodeShared, SHARE_PREFIX } from './core/share.js';
 import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
 import { SITE } from './core/summary.js';
 import { detectCheats, type CheatReport } from './core/cheat.js';
@@ -784,7 +785,7 @@ async function cheatPR(owner: string, repo: string, num: string) {
 
 function route() {
   const hash = location.hash;
-  document.body.classList.toggle('ship-mode', hash.startsWith('#/ship'));
+  document.body.classList.toggle('ship-mode', hash.startsWith('#/ship') || hash.startsWith(SHARE_PREFIX));
   document.body.classList.toggle('cheat-mode', hash.startsWith('#/cheat'));
   if (hash.startsWith('#/cheat')) {
     const pr = /^#\/cheat\/pr\/([\w.-]+)\/([\w.-]+)\/(\d+)$/.exec(hash);
@@ -792,6 +793,18 @@ function route() {
     if (hash === '#/cheat/example') return checkCheat(cheatSample, CHEAT_SAMPLE_TITLE, `${SITE}#/cheat/example`);
     if (hash === '#/cheat/report' && cheatReport) return renderCheat();
     return renderCheatHome(app, cheatDeps);
+  }
+  if (hash.startsWith(SHARE_PREFIX)) {
+    void decodeShared(hash.slice(SHARE_PREFIX.length)).then((s) => {
+      if (location.hash !== hash) return;
+      if (!s) {
+        toast('That share link is broken or cut off. Ask for it again, or check your own app.', true);
+        return void (location.hash = '#/ship');
+      }
+      renderSharedShip(app, s, { checkMine: () => (location.hash = '#/ship') });
+      scrollTo({ top: 0 });
+    });
+    return;
   }
   if (hash.startsWith('#/ship')) {
     const gh = /^#\/ship\/gh\/([\w.-]+)\/([\w.-]+)$/.exec(hash);
