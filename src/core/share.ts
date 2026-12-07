@@ -65,7 +65,7 @@ const fromB64url = (s: string) => {
 };
 
 async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream, limit = Infinity): Promise<Uint8Array> {
-  const out = new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream));
+  const out = new Response(new Blob([bytes.slice().buffer as ArrayBuffer]).stream().pipeThrough(stream));
   const reader = out.body!.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
