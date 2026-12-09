@@ -258,7 +258,7 @@ function renderMap(host: HTMLElement, r: Report, interactive: boolean) {
 // ---------------------------------------------------------------------------- home
 
 function renderHome() {
-  document.title = 'Review Map: know where to look in a pull request';
+  document.title = 'Review Map: check your app before you launch';
   const area = h('textarea', {
     className: 'paste',
     spellcheck: false,

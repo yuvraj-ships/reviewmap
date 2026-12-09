@@ -16,6 +16,8 @@ skip tests or weaken checks to finish?) and a **seatbelt** that stops coding age
 [![VS Code](https://img.shields.io/badge/VS%20Code-install-ffd60a)](https://marketplace.visualstudio.com/items?itemName=yuvraj-ships.reviewmap)
 [![License: MIT](https://img.shields.io/badge/license-MIT-ffd60a.svg)](LICENSE)
 
+<p align="center"><img src="docs/demo.gif" width="480" alt="Review Map checking a project: 27 problems found, score 0/100, four critical findings, then a ready-made fix and one prompt to fix everything" /></p>
+
 ## Why
 
 Code now gets written faster than people can review it. In 2026 surveys, 38% of developers say AI-written code is harder
