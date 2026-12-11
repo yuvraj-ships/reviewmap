@@ -2,7 +2,7 @@
 import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, badgeMarkdown, confidenceOf, findingKey, fixFindings, shareText, unifiedDiff, type AllowedFinding, type Project, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
 import { SITE } from '../core/summary.js';
 import { checkResilience, type ResilienceReport } from '../core/ship/resilience.js';
-import { checkReadiness, readyPrompt, readyVerdict, type ReadyReport } from '../core/ship/ready.js';
+import { checkReadiness, readyPrompt, readyTitle, readyVerdict, type ReadyReport } from '../core/ship/ready.js';
 import { callMonthly, findAiCalls, money, PRICES_CHECKED, type BillCall } from '../core/ship/bill.js';
 import { encodeShared, SHARE_PREFIX, toShared, type SharedShip } from '../core/share.js';
 import { h } from './dom.js';
@@ -12,6 +12,7 @@ export interface ShipDeps {
   onFolder: (list: FileList) => void;
   onRepo: (url: string) => void;
   onExample: () => void;
+  onAppExample: () => void;
 }
 
 const sevClass: Record<ShipSeverity, string> = { critical: 'lvl-critical', high: 'lvl-high', medium: 'lvl-medium', low: 'lvl-low' };
@@ -32,6 +33,8 @@ const ABOUT: [string, string][] = [
   ['Risky settings', 'Debug mode on, HTTPS checks off, CORS open to every site.'],
   ['Data in the wrong place', 'Database files, dumps and private keys in the repo or in a public folder.'],
   ['Python apps', 'Django, Flask and FastAPI: hard-coded secret keys, open CORS, views left on AllowAny, and user input passed to eval, pickle, the shell or a template.'],
+  ['Phone apps', 'Flutter, React Native and native apps: keys and .env files packed into the app, HTTPS checks turned off, logins in plain storage, purchases unlocked without checking, exported components.'],
+  ['Ready for the stores?', 'Apps: com.example IDs, debug-signed releases, Google Play’s API level, no account deletion, no Sign in with Apple, missing iOS permission messages and privacy manifest.'],
   ['Ready to launch?', 'A real page title, a link preview image, a privacy policy, a 404 page, error tracking and the rest of what people notice in the first minute.'],
 ];
 
@@ -74,6 +77,8 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
   cmdBtn.addEventListener('click', () => void deps.copy(cmd, 'Command'));
   const example = h('button', { className: 'link', type: 'button' }, 'see an example report');
   example.addEventListener('click', deps.onExample);
+  const appExample = h('button', { className: 'link', type: 'button' }, 'a Flutter app');
+  appExample.addEventListener('click', deps.onAppExample);
 
   app.replaceChildren(
     h(
@@ -87,7 +92,7 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
         h(
           'p',
           { className: 'lede' },
-          'Built it with Lovable, Bolt, Cursor, Claude or by hand? Drop the project folder. In a few seconds you’ll see leaked keys, open databases and unprotected routes, explained in plain words, with a ready-made fix or a prompt that tells your AI exactly how to fix each one.',
+          'Built it with Lovable, Bolt, Cursor, Claude or by hand? A website, an API or a phone app (Flutter, React Native, Android, iOS)? Drop the project folder. In a few seconds you’ll see leaked keys, open databases and unprotected routes, explained in plain words, with a ready-made fix or a prompt that tells your AI exactly how to fix each one.',
         ),
       ),
       h(
@@ -104,7 +109,7 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
             ),
       ),
       h('div', { className: 'url-row' }, h('span', { className: 'muted small' }, 'Public GitHub repo'), url, go),
-      h('div', { className: 'ship-alt' }, h('span', { className: 'muted small' }, 'In a terminal:'), cmdBtn, h('span', { className: 'muted small' }, 'or ', example, '.')),
+      h('div', { className: 'ship-alt' }, h('span', { className: 'muted small' }, 'In a terminal:'), cmdBtn, h('span', { className: 'muted small' }, 'or ', example, ' for a web app or ', appExample, '.')),
       h('p', { className: 'fine' }, 'Everything runs in this tab. Your files never leave your computer; a GitHub link downloads the public repo straight from GitHub to this page. Package names (and nothing else) are looked up on npm and PyPI. No AI, no account.'),
     ),
     h(
@@ -242,8 +247,8 @@ function readySection(rd: ReadyReport, deps: ShipReportDeps) {
   return h(
     'section',
     { className: 'break-section ready-section', id: 'ready-to-launch' },
-    h('h2', { className: 'break-title' }, `Ready to launch? `, h('span', { className: `ready-pct ${rd.percent >= 75 ? 'good' : rd.percent >= 50 ? 'warn' : 'bad'}` }, `${rd.percent}%`)),
-    h('p', { className: 'muted' }, `${readyVerdict(rd)} Not security: the things people notice in the first minute. They don’t change the score.`),
+    h('h2', { className: 'break-title' }, `${readyTitle(rd)} `, h('span', { className: `ready-pct ${rd.percent >= 75 ? 'good' : rd.percent >= 50 ? 'warn' : 'bad'}` }, `${rd.percent}%`)),
+    h('p', { className: 'muted' }, `${readyVerdict(rd)} ${rd.kind === 'mobile' ? 'What Google Play and App Review check, and what people notice in the first minute.' : 'Not security: the things people notice in the first minute.'} They don’t change the score.`),
     all,
     h(
       'ul',

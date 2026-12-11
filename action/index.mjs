@@ -1901,7 +1901,7 @@ function declaredDeps(files) {
   for (const f of files) {
     if (/(^|\/)node_modules\//.test(f.path)) continue;
     const lines = f.text.split(/\r?\n/);
-    const lineOf = (re) => {
+    const lineOf2 = (re) => {
       const i = lines.findIndex((l) => re.test(l));
       return i < 0 ? void 0 : i + 1;
     };
@@ -1917,7 +1917,7 @@ function declaredDeps(files) {
         if (!deps || typeof deps !== "object") continue;
         for (const [name2, spec] of Object.entries(deps)) {
           if (typeof spec !== "string") continue;
-          out.push({ name: name2, eco: "npm", path: f.path, line: lineOf(new RegExp(`^\\s*"${name2.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}"\\s*:`)), spec, dev: block === "devDependencies" });
+          out.push({ name: name2, eco: "npm", path: f.path, line: lineOf2(new RegExp(`^\\s*"${name2.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}"\\s*:`)), spec, dev: block === "devDependencies" });
         }
       }
     } else if (/(^|\/)requirements[\w.-]*\.txt$/.test(f.path)) {
@@ -1978,9 +1978,9 @@ import { existsSync, mkdirSync, writeFileSync as writeFileSync2 } from "fs";
 import { dirname } from "path";
 
 // src/core/ship/project.ts
-var SKIP_DIR = /(^|\/)(node_modules|bower_components|\.git|\.hg|dist|build|out|\.next|\.nuxt|\.output|\.svelte-kit|\.vercel|\.netlify|\.turbo|\.cache|\.parcel-cache|coverage|vendor|venv|\.venv|virtualenv|__pycache__|\.pytest_cache|\.mypy_cache|\.expo|Pods|\.gradle|target|\.idea|\.vscode|\.terraform|\.wrangler|\.angular|storybook-static)(\/|$)/;
+var SKIP_DIR = /(^|\/)(node_modules|bower_components|\.git|\.hg|dist|build|out|\.next|\.nuxt|\.output|\.svelte-kit|\.vercel|\.netlify|\.turbo|\.cache|\.parcel-cache|coverage|vendor|venv|\.venv|virtualenv|__pycache__|\.pytest_cache|\.mypy_cache|\.expo|\.dart_tool|\.fvm|\.symlinks|ephemeral|Pods|DerivedData|\.gradle|target|\.idea|\.vscode|\.terraform|\.wrangler|\.angular|storybook-static)(\/|$)/;
 var LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|Pipfile\.lock|uv\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|flake\.lock|deno\.lock)$/;
-var READ_EXT = /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|swift|dart|sql|rules|json|jsonc|ya?ml|toml|html?|md|mdx|ini|cfg|conf|properties|sh|bash|zsh|ps1|tf|tfvars|xml|plist|gradle|pem|key)$/i;
+var READ_EXT = /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|swift|dart|sql|rules|json|jsonc|ya?ml|toml|html?|md|mdx|ini|cfg|conf|properties|sh|bash|zsh|ps1|tf|tfvars|xml|plist|gradle|pem|key|xcprivacy|entitlements|pbxproj|swift|m|mm|arb)$/i;
 var READ_NAME = /(^|\/)(requirements[\w.-]*\.txt|\.env(\.[\w.-]+)?|\.gitignore|\.npmrc|\.yarnrc(\.yml)?|\.pypirc|Dockerfile[\w.-]*|docker-compose[\w.-]*|Procfile|firestore\.rules|storage\.rules|database\.rules\.json|\.netrc|credentials|config|id_rsa|id_ed25519|id_ecdsa)$/i;
 var NAME_ONLY = /\.(sqlite3?|db|db3|p12|pfx|jks|keystore|bak|dump|backup)$/i;
 var MINIFIED = /\.min\.(js|css)$|\.map$|\.bundle\.js$|(^|\/)(chunk|vendor)[-.][\w-]+\.js$/i;
@@ -1999,6 +1999,9 @@ var isDocs = (p) => /\.(md|mdx)$/i.test(p);
 var SERVER_PATH = /(^|\/)(api|server|servers|backend|functions|lambda|lambdas|edge-functions|workers?|cron|jobs|scripts|routes\/api|app\/api|pages\/api|server\/api|netlify\/functions|supabase\/functions|convex|trpc|actions)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(middleware|route|server|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
 var HARD_SERVER_PATH = /^(api|server|backend|functions)\/|(^|\/)(supabase\/functions|netlify\/functions|pages\/api|app\/api|routes\/api|server\/api|src\/server)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(src\/)?(middleware|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
 var CLIENT_PATH = /(^|\/)(public|static|www|assets)\/.*\.(m?js|html?)$|\.(html?|vue|svelte)$|(^|\/)(components|hooks|contexts?|stores?|ui|views|screens|widgets)\//i;
+var APP_PATH = /\.dart$|(^|\/)(android\/)?app\/src\/(main|release)\/|(^|\/)ios\/.*\.(swift|m|mm|plist|xcprivacy)$|\.swift$|(^|\/)app\.(json|config\.[jt]s)$|(^|\/)(android|ios)\//;
+var NOT_APP = /^(functions|server|backend|api|supabase|cloud-functions|firebase\/functions)\/|(^|\/)(test|integration_test|test_driver|fastlane)\/|\.(gradle|kts|properties|pbxproj|podspec|rb|lock|sh|yml|yaml)$|(^|\/)(Podfile|Gemfile|gradlew)$/;
+var isAppFile = (path, stack) => stack.app && (APP_PATH.test(path) || stack.mobile && /\.[jt]sx?$/.test(path) && !/(^|\/)(scripts|server|api)\/|\.config\.[jt]s$/.test(path)) && !NOT_APP.test(path);
 function detectStack(files) {
   const deps = /* @__PURE__ */ new Set();
   for (const f of files) {
@@ -2009,6 +2012,9 @@ function detectStack(files) {
     } catch {
     }
   }
+  const pubspec = files.filter((f) => /(^|\/)pubspec\.yaml$/.test(f.path)).map((f) => f.text).join("\n");
+  const flutter = /^\s*flutter\s*:\s*$|sdk:\s*flutter/m.test(pubspec);
+  const dart = (...names) => names.some((n) => new RegExp(`^\\s+${n}\\s*:`, "m").test(pubspec));
   const py = files.filter((f) => /(^|\/)(requirements[\w-]*\.txt|pyproject\.toml|Pipfile)$/.test(f.path)).map((f) => f.text.toLowerCase()).join("\n");
   const has2 = (...names) => names.some((n) => deps.has(n) || [...deps].some((d) => d.startsWith(n + "/")));
   const anyPath = (re) => files.some((f) => re.test(f.path));
@@ -2016,12 +2022,17 @@ function detectStack(files) {
     next: has2("next"),
     spa: has2("vite", "react-scripts", "@vitejs/plugin-react", "parcel", "@angular/core") && !has2("next", "@sveltejs/kit", "nuxt", "@remix-run/node", "astro"),
     mobile: has2("expo", "react-native"),
-    supabase: has2("@supabase") || has2("@supabase/supabase-js") || anyPath(/(^|\/)supabase\/(config\.toml|migrations\/)/) || py.includes("supabase"),
-    firebase: has2("firebase", "firebase-admin") || anyPath(/(^|\/)(firebase\.json|firestore\.rules|\.firebaserc)$/),
-    stripe: has2("stripe", "@stripe/stripe-js") || py.includes("stripe"),
-    ai: has2("openai", "@anthropic-ai/sdk", "ai", "@ai-sdk", "@google/generative-ai", "@google/genai", "groq-sdk", "replicate", "@mistralai/mistralai") || /openai|anthropic|google-generativeai|langchain/.test(py),
+    supabase: has2("@supabase") || has2("@supabase/supabase-js") || dart("supabase_flutter", "supabase") || anyPath(/(^|\/)supabase\/(config\.toml|migrations\/)/) || py.includes("supabase"),
+    firebase: has2("firebase", "firebase-admin", "@react-native-firebase/app") || dart("firebase_core") || anyPath(/(^|\/)(firebase\.json|firestore\.rules|\.firebaserc)$/),
+    stripe: has2("stripe", "@stripe/stripe-js", "@stripe/stripe-react-native") || dart("flutter_stripe") || py.includes("stripe"),
+    ai: has2("openai", "@anthropic-ai/sdk", "ai", "@ai-sdk", "@google/generative-ai", "@google/genai", "groq-sdk", "replicate", "@mistralai/mistralai") || dart("google_generative_ai", "dart_openai", "firebase_ai", "firebase_vertexai", "openai_dart", "anthropic_sdk_dart") || /openai|anthropic|google-generativeai|langchain/.test(py),
+    flutter,
+    android: anyPath(/(^|\/)src\/main\/AndroidManifest\.xml$/),
+    ios: anyPath(/(^|\/)(Info\.plist|project\.pbxproj)$/) && anyPath(/(^|\/)ios\/|\.xcodeproj\/|\.swift$/),
+    app: false,
     names: []
   };
+  stack.app = stack.mobile || flutter || (stack.android || stack.ios) && !stack.next && !stack.spa;
   const label = [
     [stack.next, "Next.js"],
     [has2("vite"), "Vite"],
@@ -2031,6 +2042,10 @@ function detectStack(files) {
     [has2("astro"), "Astro"],
     [has2("@remix-run/node", "@remix-run/react"), "Remix"],
     [has2("expo"), "Expo"],
+    [has2("react-native") && !has2("expo"), "React Native"],
+    [flutter, "Flutter"],
+    [stack.android && !flutter && !stack.mobile, "Android"],
+    [stack.ios && !flutter && !stack.mobile, "iOS"],
     [has2("express"), "Express"],
     [/django/.test(py), "Django"],
     [/flask/.test(py), "Flask"],
@@ -2051,6 +2066,7 @@ function sideOf(path, text, stack) {
   const head = text.slice(0, 400);
   if (/^\s*(['"])use server\1/m.test(head)) return "server";
   if (/^\s*(['"])use client\1/m.test(head)) return "client";
+  if (stack.app && isAppFile(path, stack)) return "client";
   if (/(^|\/)(vite|next|nuxt|svelte|astro|tailwind|postcss|webpack|rollup|eslint|babel|jest|vitest|playwright|drizzle|prisma)\.config\.[\w]+$/.test(path)) return "server";
   if (HARD_SERVER_PATH.test(path)) return "server";
   if ((stack.spa || stack.mobile) && /(^|\/)(src|app|lib|utils|services)\/.*\.[jt]sx?$/.test(path)) return "client";
@@ -2992,13 +3008,246 @@ function pyRouteUrl(text) {
   return /@\w+\.(post|put|patch|delete|route|api_route)\(\s*["']([^"']+)["']/.exec(text)?.[2];
 }
 
+// src/core/ship/mobile.ts
+var at5 = (p, line) => `\`${p}\`${line ? ` (line ${line})` : ""}`;
+var MANIFEST = /(^|\/)src\/main\/AndroidManifest\.xml$/;
+var NET_CONFIG = /(^|\/)res\/xml\/[\w-]*network[\w-]*\.xml$/;
+var PLIST = /(^|\/)Info\.plist$/;
+var EXPO_CONFIG = /(^|\/)app\.(json|config\.[jt]s)$/;
+var GRADLE = /(^|\/)build\.gradle(\.kts)?$/;
+var APP_CODE = /\.(dart|kt|java|swift|m|mm|[jt]sx?)$/;
+var SENSITIVE_KEY = /token|jwt|session|password|passwd|secret|refresh|credential|api_?key|auth|pin\b|otp/i;
+function lineOf(f, re) {
+  const i = f.lines.findIndex((l) => re.test(l));
+  return i < 0 ? void 0 : i + 1;
+}
+function mask2(text) {
+  return text.replace(/((?:password|passwd|secret|token|api_?key|key|PRIVATE|SERVICE_ROLE)[\w]*["']?\s*(?:=|:|\()\s*["']?)([^"'\s,)]{3,})/gi, "$1\u2022\u2022\u2022\u2022\u2022\u2022").replace(/^(\s*[A-Z_][A-Z0-9_]*\s*=\s*)\S+/, "$1\u2022\u2022\u2022\u2022\u2022\u2022");
+}
+function make(f, line, severity, x) {
+  return { check: "mobile", severity, path: f.path, line, excerpt: line ? mask2(f.lines[line - 1]?.trim().slice(0, 160) ?? "") : void 0, ...x };
+}
+function element(f, start) {
+  let out = "";
+  for (let i = start; i < Math.min(f.lines.length, start + 25); i++) {
+    out += f.lines[i] + "\n";
+    if (/>\s*$/.test(f.lines[i] ?? "") || /\/>/.test(f.lines[i] ?? "")) break;
+  }
+  return out;
+}
+function androidConfig(f, out) {
+  if (MANIFEST.test(f.path) && !/(^|\/)src\/debug\//.test(f.path)) {
+    const debuggable = lineOf(f, /android:debuggable\s*=\s*"true"/);
+    if (debuggable)
+      out.push(
+        make(f, debuggable, "high", {
+          title: "The app can be debugged on any phone",
+          what: 'android:debuggable="true" lets anyone with a USB cable attach a debugger to the installed app, read its memory (logins, keys) and change what it does. Google Play also rejects it.',
+          fix: ["Remove android:debuggable from the manifest. Debug builds turn it on by themselves; release builds must not have it."],
+          prompt: `${at5(f.path, debuggable)} sets android:debuggable="true". Please remove it from the main manifest (debug builds get it automatically) and check the release build type in build.gradle doesn't set debuggable true either.`
+        })
+      );
+    const clear = lineOf(f, /android:usesCleartextTraffic\s*=\s*"true"/);
+    if (clear)
+      out.push(
+        make(f, clear, "medium", {
+          title: "The app allows plain http:// connections",
+          what: "Anything sent over http:// (logins, tokens, personal data) can be read and changed by anyone on the same Wi-Fi, like in a caf\xE9 or an airport.",
+          fix: ["Remove usesCleartextTraffic, use https:// everywhere, and if one old server really needs http, allow only that domain in a network security config."],
+          prompt: `${at5(f.path, clear)} allows cleartext (http) traffic for the whole app. Please remove android:usesCleartextTraffic="true", make sure every URL the app calls uses https, and if a specific host truly needs http, allow only that host in res/xml/network_security_config.xml (and only in debug if it's a local dev server).`
+        })
+      );
+    const backup = lineOf(f, /android:allowBackup\s*=\s*"true"/);
+    if (backup && !/android:(fullBackupContent|dataExtractionRules)\s*=/.test(f.text))
+      out.push(
+        make(f, backup, "low", {
+          title: "App data can be copied off the phone with a backup",
+          what: "With allowBackup on and no rules, the app\u2019s private files (including saved logins) go into device backups and can be pulled with adb backup on older Android versions.",
+          fix: ['Set android:allowBackup="false", or add dataExtractionRules / fullBackupContent that leave out tokens and databases.'],
+          prompt: `${at5(f.path, backup)} sets android:allowBackup="true" with no backup rules. Please either set it to false, or add android:dataExtractionRules (Android 12+) and android:fullBackupContent rules that exclude shared preferences / files holding login tokens.`
+        })
+      );
+    f.lines.forEach((text, i) => {
+      const m = /<(provider|service|receiver)\b/.exec(text);
+      if (!m) return;
+      const el = element(f, i);
+      if (!/android:exported\s*=\s*"true"/.test(el) || /android:permission\s*=|android:(read|write)Permission\s*=/.test(el)) return;
+      if (/firebase|google\.android\.gms|androidx\.|com\.google\.|FileProvider|MessagingService|InstanceIdReceiver|flutter_local_notifications|expo\.modules/.test(el)) return;
+      const kind = m[1];
+      out.push(
+        make(f, i + 1, kind === "provider" ? "high" : "medium", {
+          title: `Other apps can use this ${kind} without permission`,
+          what: kind === "provider" ? "This content provider is exported with no permission, so any app on the phone can read or change the data it serves." : `This ${kind} is exported with no permission, so any app on the phone can start it and send it whatever it likes.`,
+          fix: ['Set android:exported="false" unless other apps really need it. If they do, protect it with android:permission (signature level for your own apps).'],
+          prompt: `${at5(f.path, i + 1)} declares a ${kind} with android:exported="true" and no permission. Please set exported to false if no other app needs it; otherwise add an android:permission with protectionLevel signature and validate everything it receives.`
+        })
+      );
+    });
+  }
+  if (NET_CONFIG.test(f.path)) {
+    const base = f.text.match(/<base-config[\s\S]*?<\/base-config>/)?.[0] ?? "";
+    const domains = [...f.text.matchAll(/<domain-config[\s\S]*?<\/domain-config>/g)].map((x) => x[0]).join("\n");
+    if (/cleartextTrafficPermitted\s*=\s*"true"/.test(base)) {
+      const line = lineOf(f, /<base-config[^>]*cleartextTrafficPermitted\s*=\s*"true"/) ?? lineOf(f, /cleartextTrafficPermitted\s*=\s*"true"/);
+      out.push(make(f, line, "medium", { title: "The app allows plain http:// connections", what: "The network security config allows http:// for every server. Logins and data sent that way can be read on public Wi-Fi.", fix: ["Allow cleartext only for the specific dev host that needs it, inside a domain-config, or not at all."], prompt: `${at5(f.path, line)} permits cleartext traffic in the base config. Please remove that, and if a local development server needs http, allow only that domain in a domain-config used for debug builds.` }));
+    }
+    if (/<certificates\s+src\s*=\s*"user"/.test(base + domains)) {
+      const line = lineOf(f, /<certificates\s+src\s*=\s*"user"/);
+      out.push(make(f, line, "medium", { title: "The app trusts certificates the user installed", what: "Trusting user-installed certificates in release builds makes it easy to read and change all of the app\u2019s HTTPS traffic with a proxy, including tokens and purchase calls.", fix: ["Move the user certificate trust into <debug-overrides> so it only applies to debug builds."], prompt: `${at5(f.path, line)} trusts user-installed CA certificates outside debug-overrides. Please move <certificates src="user"/> into a <debug-overrides> block so release builds only trust system CAs.` }));
+    }
+  }
+}
+function appleConfig(f, out) {
+  const plist = PLIST.test(f.path) && /NSAppTransportSecurity/.test(f.text);
+  const expo = EXPO_CONFIG.test(f.path);
+  if (plist && /<key>NSAllowsArbitraryLoads<\/key>\s*<true\s*\/>/.test(f.text) || expo && /NSAllowsArbitraryLoads["']?\s*:\s*true/.test(f.text)) {
+    const line = lineOf(f, /NSAllowsArbitraryLoads/);
+    out.push(
+      make(f, line, "medium", {
+        title: "iOS app transport security is turned off",
+        what: "NSAllowsArbitraryLoads lets the app use plain http:// to any server, so logins and data can be read on public Wi-Fi. Apple also asks you to justify it in review.",
+        fix: ["Remove NSAllowsArbitraryLoads and use https everywhere. If one domain needs an exception, add it under NSExceptionDomains."],
+        prompt: `${at5(f.path, line)} turns off App Transport Security with NSAllowsArbitraryLoads. Please remove it, make every request use https, and if a specific domain really needs an exception, add a narrow NSExceptionDomains entry for just that domain.`
+      })
+    );
+  }
+  if (expo && /usesCleartextTraffic["']?\s*:\s*true/.test(f.text)) {
+    const line = lineOf(f, /usesCleartextTraffic/);
+    out.push(make(f, line, "medium", { title: "The app allows plain http:// connections", what: "usesCleartextTraffic lets the Android app send data over http://, where anyone on the same Wi-Fi can read it.", fix: ["Remove it and use https everywhere."], prompt: `${at5(f.path, line)} enables cleartext traffic for Android. Please remove usesCleartextTraffic and make sure every URL is https.` }));
+  }
+}
+function appCode(f, c, out) {
+  if (!APP_CODE.test(f.path) || f.test) return;
+  const dart = f.path.endsWith(".dart");
+  f.lines.forEach((text, i) => {
+    const line = i + 1;
+    if (/^\s*(\/\/|\*|#)/.test(text)) return;
+    if (/badCertificateCallback\s*=\s*\([^)]*\)\s*(=>\s*true|\{\s*return\s+true)/.test(text) || /HostnameVerifier\s*\{\s*_\s*,\s*_\s*->\s*true|verify\([^)]*\)\s*(:\s*Boolean)?\s*\{?\s*return\s+true|ALLOW_ALL_HOSTNAME_VERIFIER|NoopHostnameVerifier|setHostnameVerifier\(\s*\(\s*\w+\s*,\s*\w+\s*\)\s*->\s*true/.test(text) || /checkServerTrusted\s*\(/.test(text) && /\{\s*\}\s*$/.test(text) || /completionHandler\(\s*\.useCredential\s*,\s*URLCredential\(\s*trust:/.test(text) || /trustAllCerts|trustAllCertificates|disableSSLVerification|rejectUnauthorized\s*:\s*false/.test(text)) {
+      out.push(
+        make(f, line, "high", {
+          title: "HTTPS certificate checks are turned off in the app",
+          what: "The app accepts any certificate, so anyone on the same Wi-Fi can pretend to be your server and read or change everything: logins, tokens, payments.",
+          fix: ["Remove the code that accepts every certificate. If a dev server has a self-signed certificate, allow it only in debug builds."],
+          prompt: `${at5(f.path, line)} turns off HTTPS certificate verification in the app. Please remove it so the default checks apply. If it was added for a local development server, limit it to debug builds (for example kDebugMode in Flutter or BuildConfig.DEBUG on Android) and to that one host.`
+        })
+      );
+    }
+    if (/setAllowUniversalAccessFromFileURLs\(\s*true|setAllowFileAccessFromFileURLs\(\s*true|allowUniversalAccessFromFileURLs\s*=?\s*\{?\s*true|allowFileAccessFromFileURLs\s*=?\s*\{?\s*true/.test(text)) {
+      out.push(make(f, line, "high", { title: "A WebView lets web pages read the app\u2019s files", what: "With file-URL access turned on, a page shown in the WebView can read files from the app\u2019s private storage (saved logins, databases) and send them anywhere.", fix: ["Turn these settings off. Load local content through a WebViewAssetLoader or bundled assets instead."], prompt: `${at5(f.path, line)} lets WebView content access local files across origins. Please turn allowUniversalAccessFromFileURLs / allowFileAccessFromFileURLs off and load local pages through WebViewAssetLoader (Android) or bundled assets.` }));
+    }
+    if (/addJavascriptInterface\s*\(/.test(text) && /loadUrl\s*\(\s*(?!["']file:|["']https:\/\/[\w.-]+["'])/.test(f.text)) {
+      out.push(make(f, line, "medium", { title: "Web pages in a WebView can call into the app", what: "addJavascriptInterface exposes app functions to JavaScript. If the WebView ever shows a page you don\u2019t control (a link, an ad, a redirect), that page can call them.", fix: ["Only load your own https pages in this WebView, and check the URL in shouldOverrideUrlLoading before allowing navigation."], prompt: `${at5(f.path, line)} adds a JavaScript interface to a WebView that loads URLs that aren't a fixed https address. Please restrict navigation to our own https domain (check in shouldOverrideUrlLoading), and expose only the minimum methods, validating every argument.` }));
+    }
+    if (/originWhitelist\s*=\s*\{\s*\[\s*["']\*["']\s*\]/.test(text) && /onMessage|injectedJavaScript|postMessage/.test(f.text)) {
+      out.push(make(f, line, "medium", { title: "The WebView talks to the app and accepts any website", what: "originWhitelist is * and the WebView passes messages to the app, so any page it ends up on can send the app commands.", fix: ["Limit originWhitelist to your own https domain, and check event.nativeEvent.url in onMessage."], prompt: `${at5(f.path, line)} sets originWhitelist to ["*"] on a WebView that exchanges messages with the app. Please restrict it to our own https origin and verify the origin of every message in onMessage before acting on it.` }));
+    }
+    if (dart && /addJavaScriptChannel\s*\(/.test(text) && /loadRequest\(\s*Uri\.parse\(\s*(?!["']https:\/\/)/.test(f.text)) {
+      out.push(make(f, line, "medium", { title: "Web pages in a WebView can call into the app", what: "A JavaScript channel lets the page send messages to Dart code, and this WebView loads an address that isn\u2019t fixed. Any page it reaches can send those messages.", fix: ["Only load your own https pages, block other navigation in the NavigationDelegate, and validate every message."], prompt: `${at5(f.path, line)} adds a JavaScript channel to a WebView that loads a non-constant URL. Please add a NavigationDelegate that only allows our own https domain, and validate every message the channel receives.` }));
+    }
+    const store = /AsyncStorage\.(setItem|multiSet)\(\s*["'`]([^"'`]+)["'`]/.exec(text) ?? /\.(setString|setStringList)\(\s*["']([^"']+)["']/.exec(dart ? text : "") ?? /\.putString\(\s*["']([^"']+)["']/.exec(/SharedPreferences|\.edit\(\)/.test(f.text) && !/EncryptedSharedPreferences/.test(f.text) ? text : "") ?? /UserDefaults\.standard\.set\([^)]*forKey:\s*"([^"]+)"/.exec(text) ?? /MMKV[^)]*\.set\(\s*["']([^"']+)["']/.exec(/new MMKV\(\s*\)|createMMKV\(\s*\)/.test(f.text) ? text : "");
+    const key2 = store ? store[store.length - 1] : void 0;
+    if (key2 && SENSITIVE_KEY.test(key2) && !/secure|keychain|keystore|encrypted/i.test(text)) {
+      const lib = dart ? "flutter_secure_storage" : /\.kt|\.java/.test(f.path) ? "the Android Keystore (or DataStore encrypted with Tink)" : /\.swift|\.m/.test(f.path) ? "the Keychain" : c.stack.names.includes("Expo") ? "expo-secure-store" : "react-native-keychain (or expo-secure-store)";
+      out.push(
+        make(f, line, "medium", {
+          title: `Saves \u201C${key2}\u201D in plain, unencrypted storage`,
+          what: `${dart ? "SharedPreferences" : /AsyncStorage/.test(text) ? "AsyncStorage" : /UserDefaults/.test(text) ? "UserDefaults" : /MMKV/.test(text) ? "MMKV without encryption" : "SharedPreferences"} is a plain file inside the app. On a rooted or jailbroken phone, from a backup, or with malware, it can be read, and a stolen login token means a stolen account.`,
+          fix: [`Store tokens and passwords with ${lib}, which uses the phone\u2019s hardware-backed secure storage.`, "Keep only harmless settings (theme, language) in plain storage."],
+          prompt: `${at5(f.path, line)} saves "${key2}" in plain ${dart ? "SharedPreferences" : "key-value storage"}. Please move tokens, passwords and other secrets to ${lib}, migrate any existing value on first launch (read it, save it securely, delete the old copy), and leave non-sensitive settings where they are.`
+        })
+      );
+    }
+    if (/\b(print|debugPrint|console\.log|Log\.[dviwe]|NSLog|println)\s*\(.*\b(token|password|accessToken|idToken|refreshToken|secret|apiKey)\b/i.test(text) && !/kDebugMode|__DEV__|BuildConfig\.DEBUG|fcm|push|device|messaging|apns|notification/i.test(text)) {
+      out.push(make(f, line, "low", { title: "Writes a login token or password to the log", what: "Logs on a phone can be read over USB and end up in crash reports and bug trackers. A token there is a way into someone\u2019s account.", fix: ["Remove the log line, or only log in debug builds and never the value itself."], prompt: `${at5(f.path, line)} logs a token or password. Please remove the value from the log (log that it exists, not what it is), and wrap remaining debug logs in a debug-only check.` }));
+    }
+  });
+  const iap = /in_app_purchase|InAppPurchase\.instance|purchaseStream|react-native-iap|expo-iap|requestPurchase|finishTransaction|purchaseUpdatedListener|BillingClient|onPurchasesUpdated|StoreKit|Transaction\.updates|SKPaymentQueue/;
+  if (iap.test(f.text)) {
+    const grant = lineOf(f, /(is_?premium|isPro|is_?pro|premium|hasSubscription|isSubscribed|unlocked|proUser|coins|credits|gems)\s*(=|:)\s*(true|\w+\s*\+)|set(Premium|Pro|IsPro|Unlocked|Subscribed)\(\s*true|\.(setBool|putBoolean)\(\s*["'](is_?)?(premium|pro|unlocked|subscribed)["']\s*,\s*true|UserDefaults\.standard\.set\(\s*true\s*,\s*forKey:\s*"(is)?(premium|pro|unlocked)/i);
+    const verified = /verifyPurchase|validateReceipt|verifyReceipt|verify_purchase|receipt-?validation|purchases_flutter|react-native-purchases|RevenueCat|Purchases\.configure|adapty|qonversion|glassfy|functions\(\)\.httpsCallable\(\s*["']verify|\/verify|serverVerificationData|AppTransaction\.shared|jwsRepresentation/i.test(f.text) || c.files.some((x) => /verify.*purchase|purchase.*verify|validate.*receipt/i.test(x.path));
+    if (grant && !verified) {
+      out.push(
+        make(f, grant, "high", {
+          title: "Paid features are unlocked on the phone, without checking the purchase",
+          what: "The app gives premium as soon as the store says \u201Cpurchased\u201D on the device, and keeps it in a local flag. Free tools fake purchase responses and flip that flag, so people get your paid plan for nothing. Refunded purchases also keep working.",
+          fix: ["Send the purchase token / receipt to your server and verify it with Google Play or the App Store (or use RevenueCat, which does this for you).", "Keep \u201Cis premium\u201D on the server (or in the RevenueCat customer info), not only in a local flag."],
+          prompt: `${at5(f.path, grant)} unlocks paid features on the device without server-side purchase verification. Please verify every purchase on a backend before granting it: send serverVerificationData / the purchase token or App Store transaction to a server function that checks it with the Google Play Developer API or the App Store Server API, store the entitlement server-side, and have the app read entitlement from there. If simpler, switch to RevenueCat (purchases_flutter / react-native-purchases), which does the verification. Also handle refunds and expired subscriptions.`
+        })
+      );
+    }
+  }
+}
+function bundled(c, out) {
+  const envFiles2 = c.files.filter((f) => /(^|\/)\.env(\.[\w.-]+)?$/.test(f.path) && !/example|sample|template/i.test(f.path));
+  const secretEnv = (f) => f.lines.find((l) => /^\s*[A-Z_][A-Z0-9_]*(SECRET|SERVICE_ROLE|PRIVATE|OPENAI|ANTHROPIC|GEMINI|STRIPE_SECRET|SK_|PASSWORD|ADMIN|API_KEY|TOKEN)[A-Z0-9_]*\s*=\s*\S/.test(l) && !/PUBLISHABLE|ANON|PUBLIC|MAPS/.test(l));
+  for (const p of c.files.filter((f) => /(^|\/)pubspec\.yaml$/.test(f.path))) {
+    const line = lineOf(p, /^\s*-\s*["']?\.env[\w.-]*["']?\s*$/);
+    if (!line) continue;
+    const name2 = /\.env[\w.-]*/.exec(p.lines[line - 1] ?? "")?.[0] ?? ".env";
+    const env = envFiles2.find((f) => f.path.endsWith(name2));
+    const secret = env && secretEnv(env);
+    out.push(
+      make(p, line, secret ? "critical" : "high", {
+        title: `${name2} is packed into the app as an asset`,
+        what: `flutter_dotenv loads ${name2} from the app\u2019s assets, so the whole file is inside the APK and IPA. Anyone can unzip the app and read every value in it${secret ? `, including ${secret.split("=")[0].trim()}` : ""}. It is not hidden, just moved.`,
+        fix: ["Keep only values that are safe to be public in the app (URLs, publishable keys, anon keys).", "Move secret keys to a backend function and have the app call it. Rotate any secret that was in a released build."],
+        prompt: `My Flutter app lists ${name2} under assets in ${at5(p.path, line)}, so it ships inside the app. Please check every variable in it: keep only public values (URLs, anon/publishable keys) in the app (or pass them with --dart-define), and move anything secret to a backend function (Supabase Edge Function or Firebase Cloud Function) that checks the user before using the key. List the keys I need to rotate. Never print the values.`
+      })
+    );
+  }
+  const rnEnv = c.files.find((f) => /(^|\/)package\.json$/.test(f.path) && /"(react-native-config|react-native-dotenv)"/.test(f.text));
+  for (const env of rnEnv ? envFiles2 : []) {
+    const secret = secretEnv(env);
+    if (!secret) continue;
+    const lib = /react-native-config/.test(rnEnv.text) ? "react-native-config" : "react-native-dotenv";
+    out.push(
+      make(env, env.lines.indexOf(secret) + 1, "critical", {
+        title: `${env.path} values are built into the app`,
+        what: `${lib} copies the values from ${env.path} into the app when it\u2019s built. ${secret.split("=")[0].trim()} looks secret, and anyone can pull it out of the downloaded app.`,
+        fix: ["Move the secret to a backend function and call that from the app.", "Keep only public values in .env for the app. Rotate the key if a build with it was released."],
+        prompt: `My React Native app uses ${lib}, which bakes ${env.path} into the app, and it holds secret-looking keys. Please move every secret to a backend function that checks the logged-in user, keep only public values in the app's .env, and list the keys I need to rotate. Never print the values.`
+      })
+    );
+  }
+}
+function signing(c, out) {
+  const committed = (f) => c.project.source === "github" || f.tracked === true;
+  for (const f of c.files) {
+    if (/(^|\/)key\.properties$/.test(f.path) && /storePassword\s*=\s*\S/.test(f.text) && (committed(f) || f.ignored === false)) {
+      out.push(make(f, lineOf(f, /storePassword/), committed(f) ? "high" : "medium", { title: committed(f) ? "Your Android signing passwords are in git" : "Your Android signing passwords aren\u2019t ignored by git", what: "key.properties holds the passwords for the key that proves app updates come from you. With the keystore too, someone could sign apps as you.", fix: ["Add key.properties and *.jks / *.keystore to .gitignore and remove them from git (git rm --cached).", "Turn on Play App Signing so Google holds the real app signing key."], prompt: `${at5(f.path)} with my keystore passwords is ${committed(f) ? "committed to git" : "not ignored by git"}. Please add android/key.properties, *.jks and *.keystore to .gitignore, remove them from git tracking (keep the local files), and make the release signing config read the values from key.properties or environment variables so CI can provide them. Don't print the passwords.` }));
+    }
+    if (GRADLE.test(f.path)) {
+      const line = lineOf(f, /(storePassword|keyPassword)\s*[=(]?\s*["'][^"'$]{3,}["']/);
+      if (line) out.push(make(f, line, "high", { title: "Signing password written in build.gradle", what: "The password for your app signing key is in the build file, so everyone with the code has it.", fix: ["Read it from key.properties (ignored by git) or an environment variable."], prompt: `${at5(f.path, line)} has a signing password written in the build file. Please load storePassword and keyPassword from android/key.properties (git-ignored) or environment variables instead, and add key.properties to .gitignore. Don't print the passwords.` }));
+    }
+  }
+}
+var mobile = {
+  id: "mobile",
+  name: "Phone app (Flutter, React Native, Android, iOS)",
+  passed: "No secret keys or .env files packed into the app, HTTPS checks on, logins kept in secure storage, purchases verified, and nothing exported to other apps by accident.",
+  applies: (c) => c.stack.app,
+  run(c) {
+    const out = [];
+    for (const f of c.files) {
+      if (f.test || f.docs) continue;
+      androidConfig(f, out);
+      appleConfig(f, out);
+      if (isAppFile(f.path, c.stack) || c.stack.mobile && /\.[jt]sx?$/.test(f.path) && f.side === "client") appCode(f, c, out);
+    }
+    bundled(c, out);
+    signing(c, out);
+    return out.slice(0, 25);
+  }
+};
+
 // src/core/ship/checks.ts
 var RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 var cap = (s, max) => max && RANK[s] > RANK[max] ? max : s;
 var down = (s) => s === "critical" ? "high" : s === "high" ? "medium" : "low";
 var code4 = (p) => `\`${p}\``;
-var at5 = (p, line) => `${code4(p)}${line ? ` (line ${line})` : ""}`;
-var code_ = (f) => !f.docs && !isEnvFile(f.path) && /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs)$/.test(f.path);
+var at6 = (p, line) => `${code4(p)}${line ? ` (line ${line})` : ""}`;
+var code_ = (f) => !f.docs && !isEnvFile(f.path) && /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|dart|swift|mm?)$/.test(f.path);
 var NO_PUBLIC_PREFIX = "Do not give it a NEXT_PUBLIC_, VITE_, REACT_APP_, EXPO_PUBLIC_ or PUBLIC_ prefix, because those are copied into the code sent to the browser.";
 function firstLine3(f, re) {
   const i = f.lines.findIndex((l) => re.test(l));
@@ -3028,26 +3277,27 @@ var secrets = {
         return;
       }
       const client = f.side === "client";
+      const inApp = client && isAppFile(f.path, c.stack);
       let sev = client || publicRepo ? "critical" : "high";
       if (f.test || f.docs) sev = down(sev);
       sev = cap(sev, kind.max);
-      const where2 = publicRepo ? "This repository is public, so anyone can read this key on GitHub right now. Bots scan GitHub for keys within minutes." : client ? "This file is sent to every visitor\u2019s browser. Anyone can open the developer tools, copy the key and use it as you." : "It\u2019s written into the code, so it\u2019s in your git history. Anyone who sees the repo (a teammate, a leak, or everyone if it goes public) can use it.";
+      const where2 = publicRepo ? "This repository is public, so anyone can read this key on GitHub right now. Bots scan GitHub for keys within minutes." : inApp ? "This is built into the app you put in the store. Anyone can download it and pull the key out in a few minutes with free tools; making the code unreadable (obfuscation) only slows them down." : client ? "This file is sent to every visitor\u2019s browser. Anyone can open the developer tools, copy the key and use it as you." : "It\u2019s written into the code, so it\u2019s in your git history. Anyone who sees the repo (a teammate, a leak, or everyone if it goes public) can use it.";
       const finding4 = {
         check: "secrets",
         severity: sev,
-        title: `${kind.name} in ${client ? "code that runs in the browser" : "the code"}`,
+        title: `${kind.name} in ${inApp ? "your app" : client ? "code that runs in the browser" : "the code"}`,
         what: `${where2}${extraWhat}`,
         fix: [
           `Rotate it now (${kind.rotate}). Deleting it from the code isn\u2019t enough, because it has already been exposed.`,
           `Put the new key in an environment variable called ${kind.env}: in .env.local for your machine and in your hosting dashboard (Vercel, Netlify\u2026) for the live site.`,
-          client ? "Move the code that uses it to the server (an API route, server action or edge function) and have the page call that." : `Read it in the code with process.env.${kind.env} (or your language\u2019s equivalent).`
+          inApp ? "Move the call that needs it to your own backend (a Supabase Edge Function, Firebase Cloud Function or API route), check the user is logged in there, and have the app call that. Keys that must be in an app (Google Maps, Firebase) should be restricted to your app\u2019s package name and signing certificate instead." : client ? "Move the code that uses it to the server (an API route, server action or edge function) and have the page call that." : `Read it in the code with process.env.${kind.env} (or your language\u2019s equivalent).`
         ],
         prompt: [
-          `My app has a ${kind.name} written directly in ${at5(f.path, line)}.${client ? " This file runs in the browser, so the key is visible to anyone." : ""}`,
+          `My app has a ${kind.name} written directly in ${at6(f.path, line)}.${inApp ? " This is a mobile app, so the key ships inside the app and anyone can extract it." : client ? " This file runs in the browser, so the key is visible to anyone." : ""}`,
           "Please:",
           "1. Remove the key from the code.",
           `2. Read it from a server-only environment variable called ${kind.env}. ${NO_PUBLIC_PREFIX}`,
-          client ? "3. Move the code that uses this key into a server-side API route (or server action / edge function) and make the frontend call that instead.\n4. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore." : "3. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore.",
+          inApp ? "3. Move the code that uses this key into a backend function (a Supabase Edge Function, Firebase Cloud Function or a small API route) that checks the user is logged in, and make the app call that instead. Don't use flutter_dotenv, react-native-config or EXPO_PUBLIC_ for it: those still put the key in the app.\n4. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore." : client ? "3. Move the code that uses this key into a server-side API route (or server action / edge function) and make the frontend call that instead.\n4. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore." : "3. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore.",
           "Never print or log the key. I will rotate the old key myself."
         ].join("\n"),
         path: f.path,
@@ -3067,7 +3317,8 @@ var secrets = {
       f.lines.forEach((text, i) => {
         if (text.length > 2e3) return;
         for (const hit of findKeys(text)) {
-          if (hit.kind.id === "google" && /firebase|initializeApp|apiKey\s*:/i.test(f.text) && /apiKey/i.test(text)) {
+          const firebaseConfig = /(^|\/)(google-services\.json|GoogleService-Info\.plist|firebase_options\.dart)$/.test(f.path);
+          if (hit.kind.id === "google" && (firebaseConfig || /firebase|initializeApp|apiKey\s*:/i.test(f.text) && /apiKey/i.test(text) && !/GenerativeModel|generativelanguage|gemini|GoogleGenerativeAI|GoogleGenAI/i.test(f.text))) {
             c.fine.push({ title: "Firebase web API key", text: `The apiKey in ${code4(f.path)} is meant to be public. It identifies your project; your Firebase security rules are what protect the data.` });
             continue;
           }
@@ -3144,7 +3395,7 @@ var publicEnv = {
           "Use it only in server code (an API route, server action or edge function) and have the page call that."
         ],
         prompt: [
-          `My app uses the environment variable ${name2}, first in ${at5(f.path, line)}. Because of its prefix, its value is bundled into the browser code, and it holds a secret.`,
+          `My app uses the environment variable ${name2}, first in ${at6(f.path, line)}. Because of its prefix, its value is bundled into the browser code, and it holds a secret.`,
           "Please:",
           `1. Rename it to ${server3} everywhere (code, .env.example and docs). ${NO_PUBLIC_PREFIX}`,
           "2. Move every use of it into server-side code (an API route, server action or edge function) and make the frontend call that instead.",
@@ -3205,10 +3456,10 @@ var databaseRules = {
       const policies = /* @__PURE__ */ new Map();
       for (const f of sqlFiles) {
         const text = sqlStrip(f.text);
-        const lineOf = (idx) => text.slice(0, idx).split("\n").length;
+        const lineOf2 = (idx) => text.slice(0, idx).split("\n").length;
         for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?((?:"?public"?\.)?"?[a-z_][\w]*"?)(?=\s*\()/gi)) {
           if (/^"?(auth|storage|private|extensions|realtime|supabase_\w+|cron|net|vault|graphql)"?\./i.test(m[1])) continue;
-          created.set(tableName(m[1]), { f, line: lineOf(m.index ?? 0) });
+          created.set(tableName(m[1]), { f, line: lineOf2(m.index ?? 0) });
         }
         for (const m of text.matchAll(/alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:"?public"?\.)?"?[a-z_][\w]*"?)\s+(enable|disable)\s+row\s+level\s+security/gi)) {
           rls.set(tableName(m[1]), m[2].toLowerCase() === "enable");
@@ -3224,7 +3475,7 @@ var databaseRules = {
           const forWhat = /\bfor\s+(all|select|insert|update|delete)\b/.exec(body)?.[1] ?? "all";
           const open = /using\s*\(\s*true\s*\)|with\s+check\s*\(\s*true\s*\)/.test(body);
           if (!open) continue;
-          const line = lineOf(m.index ?? 0);
+          const line = lineOf2(m.index ?? 0);
           if (forWhat !== "select") {
             policies.set(key2, {
               check: "database-rules",
@@ -3232,7 +3483,7 @@ var databaseRules = {
               title: `Anyone can ${forWhat === "all" ? "change" : forWhat} rows in \u201C${table}\u201D`,
               what: `The policy ${name2} allows ${forWhat === "all" ? "every action" : forWhat} with a rule of \u201Ctrue\u201D, which means anyone, including people who aren\u2019t logged in, using the public key from your website.`,
               fix: ["Change the policy so it checks the user, for example using (auth.uid() = user_id).", "Allow writes only to logged-in users and only on their own rows."],
-              prompt: `In my Supabase migration ${at5(f.path, line)}, the policy ${name2} on the table "${table}" uses "true", so anyone can ${forWhat === "all" ? "insert, update and delete" : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
+              prompt: `In my Supabase migration ${at6(f.path, line)}, the policy ${name2} on the table "${table}" uses "true", so anyone can ${forWhat === "all" ? "insert, update and delete" : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
               path: f.path,
               line
             });
@@ -3243,7 +3494,7 @@ var databaseRules = {
               title: `Anyone can read every row in \u201C${table}\u201D`,
               what: `The policy ${name2} lets anyone read the whole table. That\u2019s fine for public content, but \u201C${table}\u201D sounds like it may hold personal data.`,
               fix: ["If the table holds private data, change the policy to using (auth.uid() = user_id) or similar.", "If the data is meant to be public, you can ignore this."],
-              prompt: `In my Supabase migration ${at5(f.path, line)}, the select policy ${name2} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
+              prompt: `In my Supabase migration ${at6(f.path, line)}, the select policy ${name2} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
               path: f.path,
               line
             });
@@ -3260,7 +3511,7 @@ var databaseRules = {
           title: `Row Level Security is ${disabled ? "turned off" : "not turned on"} for \u201C${table}\u201D`,
           what: `Your Supabase anon key is in your website (that part is normal). Without Row Level Security, that key lets anyone read, change and delete every row in \u201C${table}\u201D straight from their browser.`,
           fix: [`Add a migration with: alter table public.${table} enable row level security;`, "Then add policies that let users see and change only their own rows.", "Check Supabase \u2192 Database \u2192 Tables: every table should say \u201CRLS enabled\u201D."],
-          prompt: `In my Supabase project, the table "${table}" (created in ${at5(f.path, line)}) doesn't have Row Level Security enabled. Please write a new migration that runs "alter table public.${table} enable row level security;" and adds policies so logged-in users can only select, insert, update and delete their own rows (find the right owner column, like user_id). If some rows must be public, add a separate read-only policy for those and explain it.`,
+          prompt: `In my Supabase project, the table "${table}" (created in ${at6(f.path, line)}) doesn't have Row Level Security enabled. Please write a new migration that runs "alter table public.${table} enable row level security;" and adds policies so logged-in users can only select, insert, update and delete their own rows (find the right owner column, like user_id). If some rows must be public, add a separate read-only policy for those and explain it.`,
           path: f.path,
           line
         });
@@ -3281,7 +3532,7 @@ var databaseRules = {
           title: "Supabase admin (service role) key used in browser code",
           what: "The service role key skips every database rule. If browser code uses it, any visitor can take it and read or delete all your data.",
           fix: ["Use the anon or publishable key in the browser.", "Use the service role key only in server code, and rotate it if it was ever deployed."],
-          prompt: `${at5(f.path, line)} runs in the browser but uses the Supabase service role key. Please change the browser code to use the anon/publishable key with the user's session, and move anything that truly needs admin rights into a server-side API route or Supabase Edge Function that checks the user first. ${NO_PUBLIC_PREFIX}`,
+          prompt: `${at6(f.path, line)} runs in the browser but uses the Supabase service role key. Please change the browser code to use the anon/publishable key with the user's session, and move anything that truly needs admin rights into a server-side API route or Supabase Edge Function that checks the user first. ${NO_PUBLIC_PREFIX}`,
           path: f.path,
           line,
           excerpt: maskLine(f.lines[line - 1] ?? "", [])
@@ -3302,7 +3553,7 @@ var databaseRules = {
           title: `${which} rules let anyone ${testMode && !open ? "in until a date" : "read and write"}`,
           what: testMode && !open ? "These are Firebase \u201Ctest mode\u201D rules: until the date runs out, anyone can read and write all your data. After that, your app stops working." : "These rules allow everyone, including people who aren\u2019t logged in, to read and change your data using the config from your website.",
           fix: ["Write rules that require request.auth != null and check that the document belongs to the user.", "Test them in the Firebase console\u2019s Rules Playground before deploying."],
-          prompt: `My Firebase ${which} rules in ${at5(f.path, line)} ${testMode && !open ? 'are still the "test mode" rules with an expiry date' : "allow anyone to read and write"}. Please rewrite them so only logged-in users (request.auth != null) can read and write, and only their own documents (match the owner field to request.auth.uid). Look at how the app reads and writes data so nothing breaks, and keep truly public data read-only.`,
+          prompt: `My Firebase ${which} rules in ${at6(f.path, line)} ${testMode && !open ? 'are still the "test mode" rules with an expiry date' : "allow anyone to read and write"}. Please rewrite them so only logged-in users (request.auth != null) can read and write, and only their own documents (match the owner field to request.auth.uid). Look at how the app reads and writes data so nothing breaks, and keep truly public data read-only.`,
           path: f.path,
           line,
           excerpt: f.lines[line - 1]?.trim()
@@ -3409,15 +3660,17 @@ var aiCost = {
     const out = [];
     for (const f of c.files) {
       if (f.side !== "client" || !code_(f) || f.test) continue;
-      const line = firstLine3(f, /dangerouslyAllowBrowser\s*:\s*true|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai\/api|api\.mistral\.ai|api\.deepseek\.com/);
+      const appAi = isAppFile(f.path, c.stack) ? /OpenAI\.apiKey\s*=|GenerativeModel\([^)]*apiKey|new\s+(OpenAI|Anthropic|Groq)\(|OpenAIClient\(|AnthropicClient\(|/.source : "";
+      const line = firstLine3(f, new RegExp(appAi + /dangerouslyAllowBrowser\s*:\s*true|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai\/api|api\.mistral\.ai|api\.deepseek\.com/.source));
       if (!line) continue;
+      const inApp = isAppFile(f.path, c.stack);
       out.push({
         check: "ai-cost",
         severity: "critical",
-        title: "AI API called straight from the browser",
-        what: "To call the AI provider from the browser, your API key has to be in the browser too. Anyone can take it and use your account, and you get the bill.",
-        fix: ["Create a server API route that calls the AI provider with a server-only key.", "Have the page call your route, and add a login check and rate limit to it.", "Rotate the key that was in the browser."],
-        prompt: `${at5(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
+        title: inApp ? "AI API called straight from the app" : "AI API called straight from the browser",
+        what: inApp ? "To call the AI provider from the app, your API key has to be inside the app. Anyone can download it from the store, pull the key out and use your account, and you get the bill." : "To call the AI provider from the browser, your API key has to be in the browser too. Anyone can take it and use your account, and you get the bill.",
+        fix: inApp ? ["Create a backend function (Supabase Edge Function, Firebase Cloud Function or an API route) that calls the AI provider with a server-only key.", "Have the app call that function, and check the user is logged in and add a daily limit there.", "Rotate the key that was in the app: every installed copy has it. (Firebase AI Logic with App Check is another option made for apps.)"] : ["Create a server API route that calls the AI provider with a server-only key.", "Have the page call your route, and add a login check and rate limit to it.", "Rotate the key that was in the browser."],
+        prompt: inApp ? `${at6(f.path, line)} calls an AI provider directly from my mobile app, so the API key ships inside the app. Please move the AI call into a backend function (${c.stack.supabase ? "a Supabase Edge Function" : c.stack.firebase ? "a Firebase Cloud Function" : "a small server API route"}) that reads the key from a server-side secret, requires a logged-in user, and enforces a per-user daily limit; change the app to call that function instead, and remove the key from the app. I'll rotate the old key myself.` : `${at6(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
         path: f.path,
         line,
         excerpt: f.lines[line - 1]?.trim()
@@ -3458,7 +3711,7 @@ var injection = {
             title: "SQL query built by gluing text together",
             what: "If any part of this comes from a user (a search box, a URL, a form), they can type SQL that reads or deletes your whole database. This is called SQL injection.",
             fix: ["Use query parameters ($1, ?, or your library\u2019s tagged template) instead of putting values into the SQL text."],
-            prompt: `${at5(f.path, line)} builds a SQL query by inserting values into the SQL string, which allows SQL injection. Please rewrite it (and any similar queries in that file) to use parameterized queries with this project's database library, without changing what the query returns.`,
+            prompt: `${at6(f.path, line)} builds a SQL query by inserting values into the SQL string, which allows SQL injection. Please rewrite it (and any similar queries in that file) to use parameterized queries with this project's database library, without changing what the query returns.`,
             path: f.path,
             line,
             excerpt: text.trim().slice(0, 160)
@@ -3471,7 +3724,7 @@ var injection = {
             title: "Puts raw HTML on the page",
             what: "If this HTML can contain anything a user wrote (a name, a comment, an AI answer), they can add a script that runs for everyone who views it and steals their session.",
             fix: ["Show it as text instead, or clean it with DOMPurify before inserting it."],
-            prompt: `${at5(f.path, line)} inserts raw HTML into the page. If the content can come from users or an AI model, please sanitize it with DOMPurify before rendering (or render it as plain text / with a Markdown renderer that escapes HTML). Keep the current look.`,
+            prompt: `${at6(f.path, line)} inserts raw HTML into the page. If the content can come from users or an AI model, please sanitize it with DOMPurify before rendering (or render it as plain text / with a Markdown renderer that escapes HTML). Keep the current look.`,
             path: f.path,
             line,
             excerpt: text.trim().slice(0, 160)
@@ -3495,21 +3748,21 @@ var authBasics = {
         const line = i + 1;
         const push = (severity, title, what, fix, prompt, excerpt = text.trim().slice(0, 160)) => out.push({ check: "auth-basics", severity, title, what, fix, prompt, path: f.path, line, excerpt });
         if (/algorithms?\s*[:=]\s*\[?\s*["']none["']/i.test(text)) {
-          push("critical", "Login tokens accept \u201Cno signature\u201D", "With the \u201Cnone\u201D algorithm, anyone can make a token that says they\u2019re any user, including an admin.", ['Remove "none" and allow only the algorithm you sign with (for example HS256 or RS256).'], `${at5(f.path, line)} allows the JWT "none" algorithm. Please restrict verification to the single algorithm we sign with.`);
+          push("critical", "Login tokens accept \u201Cno signature\u201D", "With the \u201Cnone\u201D algorithm, anyone can make a token that says they\u2019re any user, including an admin.", ['Remove "none" and allow only the algorithm you sign with (for example HS256 or RS256).'], `${at6(f.path, line)} allows the JWT "none" algorithm. Please restrict verification to the single algorithm we sign with.`);
         } else if (/\bjwt\.decode\(/.test(text) && !hasVerify) {
-          push("high", "Login token read without checking it", "jwt.decode only reads the token, it doesn\u2019t check the signature. Anyone can write their own token and be treated as any user.", ["Use jwt.verify with your secret instead of jwt.decode."], `${at5(f.path, line)} uses jwt.decode to read a login token without verifying it. Please switch to jwt.verify (or the verify function of our auth library) with the server-only secret, and reject the request with 401 if verification fails.`);
+          push("high", "Login token read without checking it", "jwt.decode only reads the token, it doesn\u2019t check the signature. Anyone can write their own token and be treated as any user.", ["Use jwt.verify with your secret instead of jwt.decode."], `${at6(f.path, line)} uses jwt.decode to read a login token without verifying it. Please switch to jwt.verify (or the verify function of our auth library) with the server-only secret, and reject the request with 401 if verification fails.`);
         }
         if (/jwt\.(sign|verify)\([^)]*,\s*["'][^"']{1,64}["']/.test(text)) {
-          push("high", "Login tokens signed with a secret written in the code", "Anyone who sees this code can sign their own tokens and log in as anyone.", ["Generate a long random secret, store it in JWT_SECRET on the server, and read it from the environment.", "Changing it will log everyone out once."], `${at5(f.path, line)} signs or verifies JWTs with a secret written in the code. Please read it from a server-only JWT_SECRET environment variable instead and add JWT_SECRET= to .env.example. Don't print the old value.`, maskLine(text, [/["']([^"']{1,64})["']/.exec(text.slice(text.indexOf("jwt.")))?.[1] ?? ""]));
+          push("high", "Login tokens signed with a secret written in the code", "Anyone who sees this code can sign their own tokens and log in as anyone.", ["Generate a long random secret, store it in JWT_SECRET on the server, and read it from the environment.", "Changing it will log everyone out once."], `${at6(f.path, line)} signs or verifies JWTs with a secret written in the code. Please read it from a server-only JWT_SECRET environment variable instead and add JWT_SECRET= to .env.example. Don't print the old value.`, maskLine(text, [/["']([^"']{1,64})["']/.exec(text.slice(text.indexOf("jwt.")))?.[1] ?? ""]));
         }
         if (/pass(word)?/i.test(text) && /createHash\(\s*["'](md5|sha1|sha256|sha512)["']\)|hashlib\.(md5|sha1|sha256|sha512)|\bmd5\(|\bsha1\(/.test(text)) {
-          push("high", "Passwords hashed with a fast hash", "MD5 and SHA hashes can be cracked by the billion per second. If your database leaks, most passwords are recovered.", ["Use bcrypt, scrypt or argon2 for passwords (or let your auth provider handle them)."], `${at5(f.path, line)} hashes passwords with a fast hash. Please switch to bcrypt (or argon2) and make existing users' passwords upgrade on their next successful login.`);
+          push("high", "Passwords hashed with a fast hash", "MD5 and SHA hashes can be cracked by the billion per second. If your database leaks, most passwords are recovered.", ["Use bcrypt, scrypt or argon2 for passwords (or let your auth provider handle them)."], `${at6(f.path, line)} hashes passwords with a fast hash. Please switch to bcrypt (or argon2) and make existing users' passwords upgrade on their next successful login.`);
         }
         if (/\b(password|passwd|pass|pwd|adminPass\w*)\s*={2,3}\s*["'][^"']{2,}["']/i.test(text) || /["'][^"']{2,}["']\s*={2,3}\s*(password|passwd|pwd)\b/i.test(text)) {
-          push("high", "Password written in the code", `Anyone who can see this ${f.side === "client" ? "page\u2019s JavaScript (that\u2019s everyone)" : "code"} knows the password.`, ["Use a real login (your auth provider) instead of comparing to a fixed password."], `${at5(f.path, line)} compares against a password written in the code. Please replace it with a proper login check using ${authName(c.stack)}, done on the server.`, maskLine(text, [/["']([^"']{2,})["']/.exec(text)?.[1] ?? ""]));
+          push("high", "Password written in the code", `Anyone who can see this ${f.side === "client" ? "page\u2019s JavaScript (that\u2019s everyone)" : "code"} knows the password.`, ["Use a real login (your auth provider) instead of comparing to a fixed password."], `${at6(f.path, line)} compares against a password written in the code. Please replace it with a proper login check using ${authName(c.stack)}, done on the server.`, maskLine(text, [/["']([^"']{2,})["']/.exec(text)?.[1] ?? ""]));
         }
         if (f.side === "client" && (/\b(isAdmin|is_admin|role|user\??\.role)\s*={2,3}\s*["'](admin|owner|superuser|staff)["']/.test(text) || /\b(email|user\??\.email)\s*={2,3}\s*["'][^"'\s]+@[^"'\s]+["']/.test(text))) {
-          push("medium", "Admin check done only in the browser", "Hiding admin buttons in the browser is fine, but if the server doesn\u2019t check too, anyone can call the admin actions directly or flip this check in the developer tools.", ["Make sure every admin API route checks the user\u2019s role on the server."], `${at5(f.path, line)} decides who is an admin in browser code. Please make sure every admin action is also checked on the server (in the API route or database rules), using a role stored on the server, not an email written in the code.`);
+          push("medium", "Admin check done only in the browser", "Hiding admin buttons in the browser is fine, but if the server doesn\u2019t check too, anyone can call the admin actions directly or flip this check in the developer tools.", ["Make sure every admin API route checks the user\u2019s role on the server."], `${at6(f.path, line)} decides who is an admin in browser code. Please make sure every admin action is also checked on the server (in the API route or database rules), using a role stored on the server, not an email written in the code.`);
         }
       });
     }
@@ -3529,16 +3782,16 @@ var config = {
         const line = i + 1;
         const push = (severity, title, what, fix, prompt) => out.push({ check: "config", severity, title, what, fix, prompt, path: f.path, line, excerpt: text.trim().slice(0, 160) });
         if (/settings\.py$|settings\/(base|prod|production)\.py$/.test(f.path) && !devFile && /^\s*DEBUG\s*=\s*True\b/.test(text)) {
-          push("high", "Django debug mode is on", "Debug pages show your code, settings and sometimes secrets to anyone who triggers an error.", ["Set DEBUG from an environment variable and make it False in production."], `${at5(f.path, line)} sets DEBUG = True. Please read it from an environment variable (default False) so production never runs in debug mode, and make sure ALLOWED_HOSTS is set.`);
+          push("high", "Django debug mode is on", "Debug pages show your code, settings and sometimes secrets to anyone who triggers an error.", ["Set DEBUG from an environment variable and make it False in production."], `${at6(f.path, line)} sets DEBUG = True. Please read it from an environment variable (default False) so production never runs in debug mode, and make sure ALLOWED_HOSTS is set.`);
         }
         if (/\.run\([^)]*debug\s*=\s*True/.test(text) && !devFile) {
-          push("medium", "Flask debug mode is on", "The Flask debugger lets anyone who sees an error page run code on your server.", ["Turn debug off in production, for example with an environment variable."], `${at5(f.path, line)} runs Flask with debug=True. Please only enable debug when an environment variable like FLASK_DEBUG is set, and never in production.`);
+          push("medium", "Flask debug mode is on", "The Flask debugger lets anyone who sees an error page run code on your server.", ["Turn debug off in production, for example with an environment variable."], `${at6(f.path, line)} runs Flask with debug=True. Please only enable debug when an environment variable like FLASK_DEBUG is set, and never in production.`);
         }
         if (/rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*[=:]\s*["']?0|verify\s*=\s*False\b|InsecureSkipVerify\s*:\s*true/.test(text) && !devFile) {
-          push("medium", "HTTPS certificate checks turned off", "Your server will trust anyone pretending to be the service it\u2019s talking to, so traffic (including keys) can be read or changed.", ["Remove the setting. If a certificate error made you add it, fix the certificate or add the right CA instead."], `${at5(f.path, line)} turns off HTTPS certificate verification. Please remove that and, if there was a certificate error, fix it properly (for example by providing the right CA certificate).`);
+          push("medium", "HTTPS certificate checks turned off", "Your server will trust anyone pretending to be the service it\u2019s talking to, so traffic (including keys) can be read or changed.", ["Remove the setting. If a certificate error made you add it, fix the certificate or add the right CA instead."], `${at6(f.path, line)} turns off HTTPS certificate verification. Please remove that and, if there was a certificate error, fix it properly (for example by providing the right CA certificate).`);
         }
         if (/productionBrowserSourceMaps\s*:\s*true/.test(text)) {
-          push("low", "Source maps are public", "Anyone can read your original, unminified frontend code. Not dangerous by itself, but it makes other problems easier to find.", ["Turn off productionBrowserSourceMaps unless you need it."], `${at5(f.path, line)} publishes source maps in production. Please turn that off unless we need it for error tracking (in that case, upload them to the error tracker instead).`);
+          push("low", "Source maps are public", "Anyone can read your original, unminified frontend code. Not dangerous by itself, but it makes other problems easier to find.", ["Turn off productionBrowserSourceMaps unless you need it."], `${at6(f.path, line)} publishes source maps in production. Please turn that off unless we need it for error tracking (in that case, upload them to the error tracker instead).`);
         }
       });
       const wildcard = firstLine3(f, /Access-Control-Allow-Origin["']?\s*[,:]\s*["']\*["']|origin\s*:\s*(["']\*["']|true)\b/);
@@ -3549,7 +3802,7 @@ var config = {
           title: "Any website can make logged-in requests to your API",
           what: "CORS is set to allow every origin with credentials. A malicious site can make requests as your logged-in users and read the answers.",
           fix: ["Replace the wildcard with a list of your own domains."],
-          prompt: `${at5(f.path, wildcard)} allows CORS from any origin together with credentials. Please restrict the allowed origins to our own domains (read them from an environment variable, with localhost allowed in development).`,
+          prompt: `${at6(f.path, wildcard)} allows CORS from any origin together with credentials. Please restrict the allowed origins to our own domains (read them from an environment variable, with localhost allowed in development).`,
           path: f.path,
           line: wildcard,
           excerpt: f.lines[wildcard - 1]?.trim()
@@ -3620,7 +3873,7 @@ var dataFiles = {
     return out;
   }
 };
-var CHECKS = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, config, dataFiles];
+var CHECKS = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, mobile, config, dataFiles];
 
 // src/core/ship/confidence.ts
 var BY_CHECK = {
@@ -3724,6 +3977,7 @@ function runShip(project, config2 = loadConfig(project.files.find((f) => f.path 
     findings.push(first);
   }
   for (const c of checks) if (c.status === "fail") c.count = findings.filter((f) => f.check === c.id).length;
+  for (const f of findings) if (f.excerpt) f.excerpt = maskLine(f.excerpt, findKeys(f.excerpt).map((k) => k.value));
   findings.sort((a2, b) => SEVERITY_ORDER.indexOf(a2.severity) - SEVERITY_ORDER.indexOf(b.severity) || (a2.path ?? "").localeCompare(b.path ?? "") || (a2.line ?? 0) - (b.line ?? 0));
   if (stack.next || stack.spa || stack.mobile) {
     ctx.manual.push({
@@ -3963,7 +4217,7 @@ var GENERIC = /* @__PURE__ */ new Set([
   "(site)"
 ]);
 var WORKSPACES = /* @__PURE__ */ new Set(["packages", "apps", "services", "modules", "crates", "plugins", "libs"]);
-var MANIFEST = /(^|\/)(package\.json|requirements[^/]*\.txt|pyproject\.toml|Pipfile|go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?|pubspec\.yaml|mix\.exs)$/i;
+var MANIFEST2 = /(^|\/)(package\.json|requirements[^/]*\.txt|pyproject\.toml|Pipfile|go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?|pubspec\.yaml|mix\.exs)$/i;
 var INFRA = /(^|\/)(\.github|\.circleci|\.gitlab|k8s|kubernetes|helm|charts|deploy|infra|terraform)\/|Dockerfile|docker-compose|\.tf$|\.hcl$/i;
 var SHARED = /* @__PURE__ */ new Set(["lib", "utils", "util", "shared", "common", "core", "types", "helpers", "models", "model", "schema", "config"]);
 var changed = (f) => f.file.additions + f.file.deletions;
@@ -3995,7 +4249,7 @@ var isNoise = (f) => f.noise === "formatting" || f.noise === "rename" || f.noise
 function specialKind(f) {
   if (f.noise === "ignored") return void 0;
   if (isNoise(f)) return "moves";
-  if (f.kind === "lockfile" || MANIFEST.test(f.file.path)) return "deps";
+  if (f.kind === "lockfile" || MANIFEST2.test(f.file.path)) return "deps";
   if (f.kind === "migration") return "db";
   if (f.kind === "config" && (!folders(f.file.path).length || INFRA.test(f.file.path))) return "config";
   if (f.kind === "docs") return "docs";
@@ -4012,7 +4266,7 @@ function levelOf2(files) {
   const top = Math.max(0, ...files.map((f) => LEVEL_RANK[f.level]));
   return Object.keys(LEVEL_RANK).find((l) => LEVEL_RANK[l] === top) ?? "skip";
 }
-function make(key2, title, kind, files) {
+function make2(key2, title, kind, files) {
   return { key: key2, title, kind, files, lines: files.reduce((s, f) => s + changed(f), 0), level: levelOf2(files) };
 }
 function groupAreas(r) {
@@ -4045,12 +4299,12 @@ function groupAreas(r) {
     groups.delete(key2);
     for (const [k, l] of deeper) groups.set(k, l);
   }
-  const areas = [...groups].map(([key2, list2]) => make(key2, list2.length === 1 && !folders(list2[0].file.path).length ? list2[0].file.path.slice(list2[0].file.path.lastIndexOf("/") + 1) : key2, "code", list2));
-  for (const [kind, list2] of special) areas.push(make(kind, TITLE[kind], kind, list2));
+  const areas = [...groups].map(([key2, list2]) => make2(key2, list2.length === 1 && !folders(list2[0].file.path).length ? list2[0].file.path.slice(list2[0].file.path.lastIndexOf("/") + 1) : key2, "code", list2));
+  for (const [kind, list2] of special) areas.push(make2(kind, TITLE[kind], kind, list2));
   return areas;
 }
 var isShared = (a2) => a2.kind === "code" && SHARED.has(a2.key.split("/").pop().toLowerCase());
-var isManifest = (path) => MANIFEST.test(path);
+var isManifest = (path) => MANIFEST2.test(path);
 
 // src/core/describe.ts
 var DECL = [
@@ -4525,12 +4779,12 @@ function money2(n) {
 var JS3 = /\.(m?[jt]sx?|c[jt]s)$/;
 var UI = /\.([jt]sx|vue|svelte|astro)$/;
 var lineAt4 = (text, index) => text.slice(0, index).split("\n").length;
-var at6 = (path, line) => line ? `${path} (line ${line})` : path;
+var at7 = (path, line) => line ? `${path} (line ${line})` : path;
 var firstLine4 = (f, re) => {
   const i = f.lines.findIndex((l) => re.test(l));
   return i < 0 ? void 0 : i + 1;
 };
-function make2(f, line, check, severity, x) {
+function make3(f, line, check, severity, x) {
   return { check, severity, path: f.path, line, excerpt: line ? f.lines[line - 1]?.trim().slice(0, 160) : void 0, ...x };
 }
 function idempotency(f, out) {
@@ -4541,11 +4795,11 @@ function idempotency(f, out) {
     const line = lineAt4(f.text, m.index);
     const what = m[1];
     out.push(
-      make2(f, line, "double-charge", "high", {
+      make3(f, line, "double-charge", "high", {
         title: `A retry can create two ${what === "refunds" ? "refunds" : what === "subscriptions" ? "subscriptions" : "charges"}`,
         what: `This calls Stripe's ${what}.create without an idempotency key. If the request is sent twice (a double tap, a phone that retries on a bad connection, your own retry code), Stripe does it twice.`,
         fix: ["Pass an idempotency key as the second argument: { idempotencyKey: orderId } (or another id that is the same for the same purchase).", "Use the order or cart id, not a random value made on each request."],
-        prompt: `In ${at6(f.path, line)} the Stripe ${what}.create call has no idempotency key, so a repeated request makes a second one. Add { idempotencyKey } as the second argument, built from an id that stays the same for the same purchase (the order id, or the cart id plus the user id). Don't use a new random value per request.`,
+        prompt: `In ${at7(f.path, line)} the Stripe ${what}.create call has no idempotency key, so a repeated request makes a second one. Add { idempotencyKey } as the second argument, built from an id that stays the same for the same purchase (the order id, or the cart id plus the user id). Don't use a new random value per request.`,
         confidence: "sure"
       })
     );
@@ -4558,11 +4812,11 @@ function doubleTap(f, out) {
   if (/\bdisabled\s*[={:]|useFormStatus|isPending|isSubmitting|isLoading|\bloading\b|\bpending\b|submitting|isMutating|busy/i.test(f.text)) return;
   const line = firstLine4(f, /onClick|onSubmit|on:click|@click|<form\b/) ?? firstLine4(f, pays);
   out.push(
-    make2(f, line, "double-tap", "medium", {
+    make3(f, line, "double-tap", "medium", {
       title: "The pay button can be tapped twice",
       what: "Nothing turns this button off while the request is running. On a slow connection people tap again, and each tap starts another checkout or order.",
       fix: ['Keep a "loading" state: set it when the request starts, and disable the button (disabled={loading}) until it finishes.', 'Show that it is working ("Opening checkout\u2026").', "On the server, make the same order only once (an idempotency key, or a unique order id)."],
-      prompt: `In ${at6(f.path, line)} the button that starts a payment or order stays clickable while its request runs, so a double tap sends it twice. Add a loading state that disables the button and shows progress until the request finishes (and re-enables it if it fails), and make the server side idempotent so a repeated request doesn't create a second order or charge.`
+      prompt: `In ${at7(f.path, line)} the button that starts a payment or order stays clickable while its request runs, so a double tap sends it twice. Add a loading state that disables the button and shows progress until the request finishes (and re-enables it if it fails), and make the server side idempotent so a repeated request doesn't create a second order or charge.`
     })
   );
 }
@@ -4575,11 +4829,11 @@ function webhookTwice(f, out) {
   if (/event\.id|evt\.id|processed|idempot|upsert|onConflict|ON CONFLICT|already|duplicate|unique/i.test(f.text)) return;
   const line = lineAt4(f.text, ev.index);
   out.push(
-    make2(f, line, "webhook-twice", "high", {
+    make3(f, line, "webhook-twice", "high", {
       title: "A repeated webhook adds things twice",
       what: `Stripe sends a webhook again when your server is slow to answer or answers with an error, and sometimes just twice. This handler adds credits or rows every time it runs, with nothing that remembers it already handled ${ev[1]}, so customers can get double credits or double orders.`,
       fix: ["Save event.id in a table with a unique constraint, and stop if it\u2019s already there.", "Or make the change idempotent: set the plan or upsert on the session id instead of adding to a number."],
-      prompt: `${at6(f.path, line)} handles the Stripe event ${ev[1]} by adding credits or inserting rows, but it doesn't check whether it already handled this event, and Stripe can deliver the same event more than once. Record each event.id in a table with a unique constraint (skip the event if the insert conflicts), or make the change idempotent (an upsert keyed on the checkout session id). Return 200 quickly after that.`
+      prompt: `${at7(f.path, line)} handles the Stripe event ${ev[1]} by adding credits or inserting rows, but it doesn't check whether it already handled this event, and Stripe can deliver the same event more than once. Record each event.id in a table with a unique constraint (skip the event if the insert conflicts), or make the change idempotent (an upsert keyed on the checkout session id). Return 200 quickly after that.`
     })
   );
 }
@@ -4588,11 +4842,11 @@ function timeLimit(f, out) {
   if (/stream\s*:\s*true|streamText|streamObject|\.stream\(|toDataStreamResponse|toTextStreamResponse|toUIMessageStreamResponse|ReadableStream|StreamingResponse|maxDuration|max_duration|timeout\s*[:=]\s*\d/i.test(f.text)) return;
   const line = firstLine4(f, AI_USE);
   out.push(
-    make2(f, line, "time-limit", "medium", {
+    make3(f, line, "time-limit", "medium", {
       title: "A slow AI answer can hit the time limit",
       what: "This route waits for the whole AI answer before it replies. Big models can take 20 to 60 seconds on long answers, and serverless hosts stop a request after a time limit that depends on your host and plan. The user sees nothing until then, and on a phone that goes to sleep the answer is lost.",
       fix: ["Stream the answer (stream: true, or streamText in the AI SDK), so words show up right away.", "Or set the route\u2019s time limit on purpose (export const maxDuration = 60 in Next.js) and show progress in the page.", "Set max_tokens so one answer can\u2019t run on forever."],
-      prompt: `${at6(f.path, line)} waits for the full AI response before replying, which can be slow enough to hit the hosting time limit and leaves users staring at nothing. Change it to stream the response to the browser (for example stream: true with the OpenAI SDK, or streamText with the Vercel AI SDK), update the page to show text as it arrives, set max_tokens, and set the route's maxDuration explicitly.`,
+      prompt: `${at7(f.path, line)} waits for the full AI response before replying, which can be slow enough to hit the hosting time limit and leaves users staring at nothing. Change it to stream the response to the browser (for example stream: true with the OpenAI SDK, or streamText with the Vercel AI SDK), update the page to show text as it arrives, set max_tokens, and set the route's maxDuration explicitly.`,
       confidence: "maybe"
     })
   );
@@ -4603,11 +4857,11 @@ function noTimeout(f, out) {
   if (!m || /signal|timeout|AbortSignal/i.test(f.text)) return;
   const line = lineAt4(f.text, m.index);
   out.push(
-    make2(f, line, "no-timeout", "low", {
+    make3(f, line, "no-timeout", "low", {
       title: "Waits forever if another service is slow",
       what: "This route calls another service with no timeout. If that service hangs, your route hangs too, until the host gives up, and every user who hits it waits with it.",
       fix: ["Add a timeout: fetch(url, { signal: AbortSignal.timeout(10_000) }).", "Catch the timeout and return a clear error, so the page can say \u201Ctry again\u201D."],
-      prompt: `${at6(f.path, line)} calls an external service with no timeout. Add a timeout to the request (for fetch: { signal: AbortSignal.timeout(10000) }), catch the timeout error and return a clear error response, and make sure the page shows a friendly "try again" message.`
+      prompt: `${at7(f.path, line)} calls an external service with no timeout. Add a timeout to the request (for fetch: { signal: AbortSignal.timeout(10000) }), catch the timeout error and return a clear error response, and make sure the page shows a friendly "try again" message.`
     })
   );
 }
@@ -4619,11 +4873,11 @@ function noErrors(f, out) {
   if (/\.ok\b|\.status\b|catch\s*[({]|\.catch\(|try\s*\{|onError|isError|error\s*&&|useQuery|useSWR|useMutation/.test(f.text)) return;
   const line = lineAt4(f.text, m.index);
   out.push(
-    make2(f, line, "no-errors", "medium", {
+    make3(f, line, "no-errors", "medium", {
       title: "A bad connection breaks this page",
       what: "This page asks the server for something but never checks if it worked. On a train, in a lift or with weak signal the request fails, and the page spins forever, shows nothing, or crashes, with no message and no way to try again.",
       fix: ["Wrap the request in try/catch and check res.ok.", "Show an error with a \u201CTry again\u201D button, and keep what the user typed.", "Or use a data library (React Query, SWR) that handles errors and retries."],
-      prompt: `In ${at6(f.path, line)} a fetch has no error handling: it doesn't check res.ok and doesn't catch network errors. Add a try/catch, check res.ok, show a clear error message with a "Try again" button, keep the user's input when it fails, and turn off any loading state in a finally block.`
+      prompt: `In ${at7(f.path, line)} a fetch has no error handling: it doesn't check res.ok and doesn't catch network errors. Add a try/catch, check res.ok, show a clear error message with a "Try again" button, keep the user's input when it fails, and turn off any loading state in a finally block.`
     })
   );
 }
@@ -4635,11 +4889,11 @@ function effectRace(f, out) {
     if (/AbortController|signal|ignore\s*=|cancel+ed|isMounted|active\s*=|stale|current\s*!==/i.test(body)) continue;
     const line = lineAt4(f.text, m.index);
     out.push(
-      make2(f, line, "race", "low", {
+      make3(f, line, "race", "low", {
         title: "An old answer can replace a newer one",
         what: "This effect loads data when something changes, but doesn\u2019t cancel the previous request. On a slow network, if the user switches quickly, the older answer can arrive last and the page shows the wrong data.",
         fix: ["Use an AbortController and abort it in the cleanup function.", "Or keep an \u201Cignore\u201D flag that the cleanup sets, and skip setState when it is set.", "Or use React Query / SWR, which handle this."],
-        prompt: `In ${at6(f.path, line)} a useEffect fetches data when its dependencies change but doesn't cancel the previous request, so on a slow network responses can arrive out of order. Add an AbortController (pass its signal to the request and abort it in the cleanup), or an ignore flag set in the cleanup that skips the state update.`
+        prompt: `In ${at7(f.path, line)} a useEffect fetches data when its dependencies change but doesn't cancel the previous request, so on a slow network responses can arrive out of order. Add an AbortController (pass its signal to the request and abort it in the cleanup), or an ignore flag set in the cleanup that skips the state update.`
       })
     );
     return;
@@ -4656,11 +4910,11 @@ function floating(f, out) {
     if (/waitUntil|after\(/.test(f.text)) return;
     const line = i + 1;
     out.push(
-      make2(f, line, "not-awaited", "medium", {
+      make3(f, line, "not-awaited", "medium", {
         title: "This work may silently not happen",
         what: "This line starts a database write, email or request but doesn\u2019t wait for it. On serverless hosts (Vercel, Netlify, Cloudflare) the function can be stopped as soon as the response is sent, so sometimes the write or email just never happens, and nothing shows an error.",
         fix: ["Put await in front of it.", "If it must run after the response, use your host\u2019s after() or waitUntil()."],
-        prompt: `${at6(f.path, line)} starts a write, email or request without awaiting it inside a serverless handler, so it can be cut off when the response is sent. Await it (and handle its error), or use the platform's after()/waitUntil() if it must run after the response.`,
+        prompt: `${at7(f.path, line)} starts a write, email or request without awaiting it inside a serverless handler, so it can be cut off when the response is sent. Await it (and handle its error), or use the platform's after()/waitUntil() if it must run after the response.`,
         confidence: "likely"
       })
     );
@@ -4791,7 +5045,7 @@ function reviewerRequest(plan) {
 }
 
 // src/node/action.ts
-var VERSION = true ? "1.14.0" : "0.0.0-dev";
+var VERSION = true ? "1.15.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name2, fallback = "") => (process.env[`INPUT_${name2.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name2, fallback) => {

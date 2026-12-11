@@ -73,7 +73,7 @@ const TOOLS = [
     name: 'check_launch',
     title: 'Launch check',
     description:
-      'Check a whole project for the security mistakes that get apps hacked or billed: API keys in browser code or public env vars, committed .env files, Supabase tables without Row Level Security, open Firebase rules, API routes without a login check, unverified Stripe webhooks, prices or roles taken from the request, records readable by changing an ID, unlimited login-code guesses, prompt injection, unchecked uploads, Supabase views and security definer functions that skip Row Level Security, roles in user_metadata, Next.js middleware bypass, Stripe plans unlocked by the success page, AI calls from the browser, SQL injection and more. Returns each problem with exact fix instructions. Never returns secret values.',
+      'Check a whole project for the security mistakes that get apps hacked or billed: API keys in browser code or public env vars, committed .env files, Supabase tables without Row Level Security, open Firebase rules, API routes without a login check, unverified Stripe webhooks, prices or roles taken from the request, records readable by changing an ID, unlimited login-code guesses, prompt injection, unchecked uploads, Supabase views and security definer functions that skip Row Level Security, roles in user_metadata, Next.js middleware bypass, Stripe plans unlocked by the success page, AI calls from the browser, SQL injection, Django/Flask/FastAPI mistakes, and for phone apps (Flutter, React Native, Android, iOS) keys and .env files packed into the app, HTTPS checks turned off, tokens in plain storage and purchases unlocked without verification, and more. Returns each problem with exact fix instructions. Never returns secret values.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },
@@ -110,7 +110,7 @@ const TOOLS = [
     name: 'check_launch_ready',
     title: 'Ready to launch?',
     description:
-      'Check a project for the non-security things people notice at launch: a default page title like "Vite + React", no meta description, no link preview image (og:image), the default favicon, no viewport tag, no 404 page, no privacy policy or terms when the app collects data or takes payments, no error tracking, no analytics, no robots.txt or sitemap, no .env.example, and no way to contact you. Returns a percentage, what is missing, and instructions to add each.',
+      'Check a project for the non-security things people notice at launch: a default page title like "Vite + React", no meta description, no link preview image (og:image), the default favicon, no viewport tag, no 404 page, no privacy policy or terms when the app collects data or takes payments, no error tracking, no analytics, no robots.txt or sitemap, no .env.example, and no way to contact you. For phone apps it checks what the stores reject: com.example IDs, debug-signed releases, the Google Play target API level, no in-app account deletion, no Sign in with Apple next to Google login, missing iOS permission messages and privacy manifest. Returns a percentage, what is missing, and instructions to add each.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },

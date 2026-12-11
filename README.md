@@ -47,6 +47,7 @@ the mistakes behind most "my app got hacked" and "my API bill is $4,000" stories
 - **Made-up packages.** AI tools sometimes invent package names, and attackers register those names with malware inside ("slopsquatting"). It flags packages that don't exist on npm or PyPI, are brand new with almost no users, or are one letter off a popular one (`axois`, `requets`), plus imports of packages that aren't installed
 - **Injection, logins and settings.** SQL built from user input, raw HTML, hard-coded passwords, browser-only admin checks, debug mode, open CORS
 - **Data in the wrong place.** Database files, dumps and private keys in the repo or in a public folder
+- **Phone apps (Flutter, React Native / Expo, native Android and iOS).** Everything inside an app can be downloaded and read, so it flags secret keys and AI calls in the app, `.env` files packed in by `flutter_dotenv` or `react-native-config`, HTTPS certificate checks turned off, plain `http://` allowed (Android and iOS), login tokens kept in SharedPreferences / AsyncStorage / UserDefaults, paid features unlocked on the phone without verifying the purchase, WebViews that let pages call into the app or read its files, providers and services other apps can use, debuggable builds, user certificates trusted in release, and signing passwords in git
 - **Python apps (Django, Flask, FastAPI).** Hard-coded `SECRET_KEY`, `ALLOWED_HOSTS = ["*"]`, CORS open to every site with cookies, Django REST Framework views left on `AllowAny`, `@csrf_exempt`, routes with no login check, and user input passed to `eval`, `pickle`, `shell=True`, `render_template_string` or `send_file`
 
 Every problem is explained in plain words, with steps to fix it and **a prompt you can paste into your AI tool**.
@@ -155,6 +156,22 @@ of the web report) gives you a percentage and checks for:
 
 `--format prompt` gives one prompt that adds everything missing; `--fail-under 80` fails CI below 80%. Website-only
 items are skipped for APIs. It doesn't change the launch check score.
+
+### Ready for the app stores?
+
+For phone apps, `npx reviewmap ready` checks what Google Play and App Review reject most often:
+
+- **A real app ID**, not `com.example` (Play refuses it, and it can never change after release)
+- **Release builds signed with your own key**, not the debug key new Flutter and React Native projects use
+- **Google Play's target API level** (Android 16, API 36, for new apps and updates since 31 August 2026)
+- **A real name under the icon** (not `my_app`) and **your own icon**
+- **Account deletion inside the app** when people can sign up (Apple 5.1.1(v), and Google Play)
+- **Sign in with Apple** when the iOS app offers Google or Facebook login (Apple 4.8)
+- **iOS permission messages** for the camera, photos, location, microphone, contacts and Face ID packages you use (missing ones crash the app and get it rejected)
+- **An iOS privacy manifest** (`PrivacyInfo.xcprivacy`)
+- **A privacy policy**, crash reporting, analytics, a way to reach you, and a friendly message when there's no internet
+
+The [launch check page](https://yuvraj-ships.github.io/reviewmap/#/ship) has a Flutter example report next to the web one.
 
 ### Share your result
 
@@ -539,7 +556,6 @@ npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 ## Next
 
 - [ ] VS Code: apply the ready-made fixes, and show the AI bill and "Will it break?" in the editor
-- [ ] Mobile apps: Flutter and React Native (keys inside the app bundle, Firebase rules, store requirements)
 
 Ideas and bug reports are welcome in [issues](https://github.com/yuvraj-ships/reviewmap/issues).
 

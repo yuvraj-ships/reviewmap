@@ -4,12 +4,13 @@
  * Every finding comes with steps and a prompt to paste into an AI coding tool.
  */
 import type { Project, ShipFinding, ShipNote, ShipSeverity } from './types.js';
-import { type Side, type Stack, ignoresEnv, isDocs, isEnvFile, isEnvTemplate, isTest } from './project.js';
+import { type Side, type Stack, ignoresEnv, isAppFile, isDocs, isEnvFile, isEnvTemplate, isTest } from './project.js';
 import { bills, packages } from './extra.js';
 import { AI_CALL, AI_USE, AUTH_SIGNAL, DB_CONTEXT, DB_WRITE, EMAIL, PUBLIC_AUTH_ROUTE, RATE_LIMIT, ROUTE_FILE } from './signals.js';
 import { brute, idor, massAssign, money, promptInjection, uploads } from './attacks.js';
 import { nextjs, stripeFulfil, supabase, tricks } from './stack.js';
 import { python, pyRouteUrl } from './python.js';
+import { mobile } from './mobile.js';
 import { GENERIC_SECRET, JWT, type KeyKind, findKeys, jwtRole, looksRandom, maskLine } from './secrets.js';
 
 export interface Scanned {
@@ -44,7 +45,7 @@ const cap = (s: ShipSeverity, max?: ShipSeverity): ShipSeverity => (max && RANK[
 const down = (s: ShipSeverity): ShipSeverity => (s === 'critical' ? 'high' : s === 'high' ? 'medium' : 'low');
 const code = (p: string) => `\`${p}\``;
 const at = (p: string, line?: number) => `${code(p)}${line ? ` (line ${line})` : ''}`;
-const code_ = (f: Scanned) => !f.docs && !isEnvFile(f.path) && /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs)$/.test(f.path);
+const code_ = (f: Scanned) => !f.docs && !isEnvFile(f.path) && /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|dart|swift|mm?)$/.test(f.path);
 const NO_PUBLIC_PREFIX = 'Do not give it a NEXT_PUBLIC_, VITE_, REACT_APP_, EXPO_PUBLIC_ or PUBLIC_ prefix, because those are copied into the code sent to the browser.';
 
 function firstLine(f: Scanned, re: RegExp): number | undefined {
@@ -81,30 +82,37 @@ const secrets: Check = {
         return;
       }
       const client = f.side === 'client';
+      const inApp = client && isAppFile(f.path, c.stack);
       let sev: ShipSeverity = client || publicRepo ? 'critical' : 'high';
       if (f.test || f.docs) sev = down(sev);
       sev = cap(sev, kind.max);
       const where = publicRepo
         ? 'This repository is public, so anyone can read this key on GitHub right now. Bots scan GitHub for keys within minutes.'
-        : client
+        : inApp
+          ? 'This is built into the app you put in the store. Anyone can download it and pull the key out in a few minutes with free tools; making the code unreadable (obfuscation) only slows them down.'
+          : client
           ? 'This file is sent to every visitor’s browser. Anyone can open the developer tools, copy the key and use it as you.'
           : 'It’s written into the code, so it’s in your git history. Anyone who sees the repo (a teammate, a leak, or everyone if it goes public) can use it.';
       const finding = {
         check: 'secrets',
         severity: sev,
-        title: `${kind.name} in ${client ? 'code that runs in the browser' : 'the code'}`,
+        title: `${kind.name} in ${inApp ? 'your app' : client ? 'code that runs in the browser' : 'the code'}`,
         what: `${where}${extraWhat}`,
         fix: [
           `Rotate it now (${kind.rotate}). Deleting it from the code isn’t enough, because it has already been exposed.`,
           `Put the new key in an environment variable called ${kind.env}: in .env.local for your machine and in your hosting dashboard (Vercel, Netlify…) for the live site.`,
-          client ? 'Move the code that uses it to the server (an API route, server action or edge function) and have the page call that.' : `Read it in the code with process.env.${kind.env} (or your language’s equivalent).`,
+          inApp
+            ? 'Move the call that needs it to your own backend (a Supabase Edge Function, Firebase Cloud Function or API route), check the user is logged in there, and have the app call that. Keys that must be in an app (Google Maps, Firebase) should be restricted to your app’s package name and signing certificate instead.'
+            : client ? 'Move the code that uses it to the server (an API route, server action or edge function) and have the page call that.' : `Read it in the code with process.env.${kind.env} (or your language’s equivalent).`,
         ],
         prompt: [
-          `My app has a ${kind.name} written directly in ${at(f.path, line)}.${client ? ' This file runs in the browser, so the key is visible to anyone.' : ''}`,
+          `My app has a ${kind.name} written directly in ${at(f.path, line)}.${inApp ? ' This is a mobile app, so the key ships inside the app and anyone can extract it.' : client ? ' This file runs in the browser, so the key is visible to anyone.' : ''}`,
           'Please:',
           '1. Remove the key from the code.',
           `2. Read it from a server-only environment variable called ${kind.env}. ${NO_PUBLIC_PREFIX}`,
-          client
+          inApp
+            ? '3. Move the code that uses this key into a backend function (a Supabase Edge Function, Firebase Cloud Function or a small API route) that checks the user is logged in, and make the app call that instead. Don\'t use flutter_dotenv, react-native-config or EXPO_PUBLIC_ for it: those still put the key in the app.\n4. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore.'
+            : client
             ? '3. Move the code that uses this key into a server-side API route (or server action / edge function) and make the frontend call that instead.\n4. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore.'
             : '3. Add the variable name (without a value) to .env.example and make sure .env files are in .gitignore.',
           'Never print or log the key. I will rotate the old key myself.',
@@ -128,7 +136,8 @@ const secrets: Check = {
       f.lines.forEach((text, i) => {
         if (text.length > 2000) return;
         for (const hit of findKeys(text)) {
-          if (hit.kind.id === 'google' && /firebase|initializeApp|apiKey\s*:/i.test(f.text) && /apiKey/i.test(text)) {
+          const firebaseConfig = /(^|\/)(google-services\.json|GoogleService-Info\.plist|firebase_options\.dart)$/.test(f.path);
+          if (hit.kind.id === 'google' && (firebaseConfig || (/firebase|initializeApp|apiKey\s*:/i.test(f.text) && /apiKey/i.test(text) && !/GenerativeModel|generativelanguage|gemini|GoogleGenerativeAI|GoogleGenAI/i.test(f.text)))) {
             c.fine.push({ title: 'Firebase web API key', text: `The apiKey in ${code(f.path)} is meant to be public. It identifies your project; your Firebase security rules are what protect the data.` });
             continue;
           }
@@ -529,15 +538,23 @@ const aiCost: Check = {
     const out: ShipFinding[] = [];
     for (const f of c.files) {
       if (f.side !== 'client' || !code_(f) || f.test) continue;
-      const line = firstLine(f, /dangerouslyAllowBrowser\s*:\s*true|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai\/api|api\.mistral\.ai|api\.deepseek\.com/);
+      const appAi = isAppFile(f.path, c.stack) ? /OpenAI\.apiKey\s*=|GenerativeModel\([^)]*apiKey|new\s+(OpenAI|Anthropic|Groq)\(|OpenAIClient\(|AnthropicClient\(|/.source : '';
+      const line = firstLine(f, new RegExp(appAi + /dangerouslyAllowBrowser\s*:\s*true|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai\/api|api\.mistral\.ai|api\.deepseek\.com/.source));
       if (!line) continue;
+      const inApp = isAppFile(f.path, c.stack);
       out.push({
         check: 'ai-cost',
         severity: 'critical',
-        title: 'AI API called straight from the browser',
-        what: 'To call the AI provider from the browser, your API key has to be in the browser too. Anyone can take it and use your account, and you get the bill.',
-        fix: ['Create a server API route that calls the AI provider with a server-only key.', 'Have the page call your route, and add a login check and rate limit to it.', 'Rotate the key that was in the browser.'],
-        prompt: `${at(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
+        title: inApp ? 'AI API called straight from the app' : 'AI API called straight from the browser',
+        what: inApp
+          ? 'To call the AI provider from the app, your API key has to be inside the app. Anyone can download it from the store, pull the key out and use your account, and you get the bill.'
+          : 'To call the AI provider from the browser, your API key has to be in the browser too. Anyone can take it and use your account, and you get the bill.',
+        fix: inApp
+          ? ['Create a backend function (Supabase Edge Function, Firebase Cloud Function or an API route) that calls the AI provider with a server-only key.', 'Have the app call that function, and check the user is logged in and add a daily limit there.', 'Rotate the key that was in the app: every installed copy has it. (Firebase AI Logic with App Check is another option made for apps.)']
+          : ['Create a server API route that calls the AI provider with a server-only key.', 'Have the page call your route, and add a login check and rate limit to it.', 'Rotate the key that was in the browser.'],
+        prompt: inApp
+          ? `${at(f.path, line)} calls an AI provider directly from my mobile app, so the API key ships inside the app. Please move the AI call into a backend function (${c.stack.supabase ? 'a Supabase Edge Function' : c.stack.firebase ? 'a Firebase Cloud Function' : 'a small server API route'}) that reads the key from a server-side secret, requires a logged-in user, and enforces a per-user daily limit; change the app to call that function instead, and remove the key from the app. I'll rotate the old key myself.`
+          : `${at(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
         path: f.path,
         line,
         excerpt: f.lines[line - 1]?.trim(),
@@ -764,6 +781,6 @@ const dataFiles: Check = {
   },
 };
 
-export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, config, dataFiles];
+export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, mobile, config, dataFiles];
 
 export { isDocs, isTest };

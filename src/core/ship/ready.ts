@@ -31,8 +31,8 @@ export interface ReadyReport {
 }
 
 const DEFAULT_TITLE = /^(vite \+ (react|vue|svelte|preact|lit|ts)( \+ ts)?|vite app|react app|create next app|my (app|v0 project)|sveltekit app|nuxt app|astro|document|untitled|home|index|app|lovable( app)?|bolt( app)?|v0 app|replit|title)$/i;
-const ANALYTICS = /plausible\.io|@vercel\/analytics|posthog|googletagmanager|gtag\(|google-analytics|umami|mixpanel|amplitude|segment\.(com|io)|@segment\/|fathom|simpleanalytics|cloudflareinsights|clarity\.ms|@microsoft\/clarity|pirsch|matomo|firebase\/analytics|getAnalytics\(|posthog-js|@amplitude|heap\.io/i;
-const ERRORS = /@sentry\/|sentry_sdk|sentry-sdk|Sentry\.init|logrocket|bugsnag|@highlight-run|highlight\.io|rollbar|honeybadger|@datadog\/browser|dd-trace|newrelic|raygun|trackjs|appsignal|firebase\/crashlytics|crashlytics|posthog\.captureException|captureException\(/i;
+const ANALYTICS = /plausible\.io|@vercel\/analytics|posthog|googletagmanager|gtag\(|google-analytics|umami|mixpanel|amplitude|segment\.(com|io)|@segment\/|fathom|simpleanalytics|cloudflareinsights|clarity\.ms|@microsoft\/clarity|pirsch|matomo|firebase\/analytics|getAnalytics\(|posthog-js|@amplitude|heap\.io|firebase_analytics|@react-native-firebase\/analytics|posthog_flutter|mixpanel_flutter|amplitude_flutter|expo-insights|aptabase|telemetrydeck/i;
+const ERRORS = /@sentry\/|sentry_sdk|sentry-sdk|Sentry\.init|logrocket|bugsnag|@highlight-run|highlight\.io|rollbar|honeybadger|@datadog\/browser|dd-trace|newrelic|raygun|trackjs|appsignal|firebase\/crashlytics|crashlytics|posthog\.captureException|captureException\(|sentry_flutter|sentry_dart|io\.sentry|SentrySDK|embrace|instabug|bugsee/i;
 const ENV_READ = /process\.env\.(?!NODE_ENV\b|PORT\b|CI\b|VERCEL\b)[A-Z]\w+|import\.meta\.env\.(?!MODE\b|DEV\b|PROD\b|SSR\b|BASE_URL\b)[A-Z]\w+|os\.environ(\.get)?[[(]\s*["'][A-Z]|os\.getenv\(\s*["'][A-Z]|Deno\.env\.get\(|\$env\/static\/private|\$env\/dynamic/;
 
 const code = (p: string) => `\`${p}\``;
@@ -61,8 +61,8 @@ export function checkReadiness(project: Project): ReadyReport {
   const html = files.filter((f) => /\.html?$/i.test(f.path) && !/(^|\/)(coverage|docs?|examples?|test)\//.test(f.path));
   const pages = [...html, ...src.filter((f) => /\.(astro|vue|svelte|[jt]sx)$/.test(f.path))];
   const web = stack.next || stack.spa || sveltekit || nuxt || astro || remix || html.length > 0;
-  const flutter = files.some((f) => /(^|\/)pubspec\.yaml$/.test(f.path) && /\bflutter\b/.test(f.text));
-  const mobile = (stack.mobile || flutter) && !stack.next;
+  const flutter = stack.flutter;
+  const mobile = stack.app;
   const kind: ReadyReport['kind'] = mobile ? 'mobile' : web ? 'web' : 'api';
   const isWeb = kind === 'web';
 
@@ -172,7 +172,7 @@ export function checkReadiness(project: Project): ReadyReport {
   });
 
   // ------------------------------------------------------------------ privacy policy and terms
-  const privacy = hasPath(/privacy/i) ?? find(/(href|to|path)\s*[=:]\s*\{?\s*["'`][^"'`]*privacy|["'`]\/privacy(-policy)?["'`/]|<PrivacyPolicy/i, src.concat(html));
+  const privacy = hasPath(/privacy/i) ?? find(/(href|to|path)\s*[=:]\s*\{?\s*["'`][^"'`]*privacy|["'`]\/privacy(-policy)?["'`/]|["'`]https?:\/\/[^"'`\s]*privacy|<PrivacyPolicy/i, src.concat(html));
   add({
     id: 'privacy',
     title: 'A privacy policy',
@@ -185,7 +185,7 @@ export function checkReadiness(project: Project): ReadyReport {
     fix: 'Add a /privacy page: what you collect, why, who you share it with (your hosting, auth, payments, analytics), and how to ask for deletion. Link it in the footer.',
     prompt: `My app needs a privacy policy page. Please add a /privacy page in plain English that lists what personal data this app collects (look at the code: ${[stack.supabase && 'Supabase', stack.firebase && 'Firebase', stack.stripe && 'Stripe', names.has('Clerk') && 'Clerk', uses(ANALYTICS) && 'analytics'].filter(Boolean).join(', ') || 'sign-up, forms and analytics'}), why, which services receive it, how long it's kept and how to ask for deletion, with a placeholder contact email. Link it from the footer. Mark it clearly as a draft for me to review.`,
   });
-  const terms = hasPath(/(^|\/|-)(terms|tos)(\/|\.|-|$)/i) ?? find(/(href|to|path)\s*[=:]\s*\{?\s*["'`][^"'`]*(terms|\/tos\b)|["'`]\/(terms|tos)(-of-(service|use))?["'`/]|<TermsOfService/i, src.concat(html));
+  const terms = hasPath(/(^|\/|-)(terms|tos)(\/|\.|-|$)/i) ?? find(/(href|to|path)\s*[=:]\s*\{?\s*["'`][^"'`]*(terms|\/tos\b)|["'`]\/(terms|tos)(-of-(service|use))?["'`/]|["'`]https?:\/\/[^"'`\s]*\/(terms|tos)\b|<TermsOfService/i, src.concat(html));
   add({
     id: 'terms',
     title: 'Terms of service',
@@ -261,10 +261,20 @@ export function checkReadiness(project: Project): ReadyReport {
     prompt: 'My app has no way for users to contact me. Please add a small "Contact" or "Feedback" link in the footer (a mailto: link with a placeholder address I will replace).',
   });
 
+  if (mobile) {
+    const before = items.length;
+    mobileItems(project, files, stack, add, collects);
+    // For an app, what the stores check comes first.
+    items.unshift(...items.splice(before));
+  }
+
   const counted = items.filter((i) => i.status !== 'skip');
   const percent = counted.length ? Math.round((counted.filter((i) => i.status === 'pass').length / counted.length) * 100) : 100;
   return { project: project.name, percent, kind, items };
 }
+
+/** "Ready to launch?" for websites and APIs, "Ready for the app stores?" for phone apps. */
+export const readyTitle = (r: Pick<ReadyReport, 'kind'>) => (r.kind === 'mobile' ? 'Ready for the app stores?' : 'Ready to launch?');
 
 export function readyVerdict(r: ReadyReport): string {
   const missing = r.items.filter((i) => i.status === 'fail').length;
@@ -287,4 +297,192 @@ export function readyPrompt(r: ReadyReport): string {
 /** A share-friendly line. No paths or code. */
 export function readyShareText(r: ReadyReport, url: string): string {
   return `My app is ${r.percent}% ready to launch. Free check for title, link preview, privacy policy, 404 page, error tracking and more, nothing uploaded: ${url}`;
+}
+
+// ----------------------------------------------------------------------------- phone apps: what gets apps rejected
+
+/** Google Play's target API level for new apps and updates (Android 16, from 31 August 2026). */
+export const PLAY_TARGET_SDK = 36;
+
+type Add = (x: Omit<ReadyItem, 'status'> & { ok: boolean; applies?: boolean }) => void;
+
+function mobileItems(project: Project, files: ProjectFile[], stack: ReturnType<typeof detectStack>, add: Add, collects: boolean) {
+  const all = project.files;
+  const text = (re: RegExp) => all.filter((f) => re.test(f.path));
+  const gradle = text(/(^|\/)app\/build\.gradle(\.kts)?$/);
+  const pbx = text(/project\.pbxproj$/);
+  const expo = text(/(^|\/)app\.(json|config\.[jt]s)$/).filter((f) => /expo|"ios"|"android"|bundleIdentifier/.test(f.text));
+  const pubspec = all.find((f) => /(^|\/)pubspec\.yaml$/.test(f.path));
+  const manifest = all.find((f) => /(^|\/)app\/src\/main\/AndroidManifest\.xml$/.test(f.path));
+  const plist = all.find((f) => /(^|\/)ios\/(Runner|[\w-]+)\/Info\.plist$/.test(f.path)) ?? all.find((f) => /(^|\/)Info\.plist$/.test(f.path) && !/Pods|Tests/.test(f.path));
+  // Only real dependency names, so a word in a description or a comment doesn't count.
+  const depNames = new Set<string>();
+  for (const m of (pubspec?.text ?? '').matchAll(/^ {2}([a-z0-9_]+)\s*:/gm)) depNames.add(m[1]!);
+  for (const f of all.filter((x) => /(^|\/)package\.json$/.test(x.path) && !/node_modules/.test(x.path))) {
+    try {
+      const pkg = JSON.parse(f.text) as Record<string, Record<string, string> | undefined>;
+      for (const k of ['dependencies', 'devDependencies']) for (const d of Object.keys(pkg[k] ?? {})) depNames.add(d);
+    } catch {
+      /* not JSON we understand */
+    }
+  }
+  const dep = (re: RegExp) => [...depNames].some((n) => new RegExp(`^(?:${re.source})`).test(n));
+  const code = files.filter((f) => /\.(dart|kt|java|swift|m|[jt]sx?)$/.test(f.path));
+  const inCode = (re: RegExp) => code.find((f) => re.test(f.text));
+  const hasIos = stack.ios || expo.length > 0 || stack.flutter && all.some((f) => /(^|\/)ios\//.test(f.path));
+  const hasAndroid = stack.android || expo.length > 0;
+
+  // ------------------------------------------------------------------ app id
+  const androidId = gradle.map((f) => /applicationId\s*=?\s*["']([\w.]+)["']/.exec(f.text)).find(Boolean)?.[1];
+  const iosId = pbx.map((f) => /PRODUCT_BUNDLE_IDENTIFIER\s*=\s*"?([\w.\-$()]+)"?;/.exec(f.text)).find(Boolean)?.[1];
+  const expoIds = expo.map((f) => [/bundleIdentifier["']?\s*:\s*["']([\w.-]+)/.exec(f.text)?.[1], /["']?package["']?\s*:\s*["']([\w.]+)/.exec(f.text)?.[1]]).flat().filter(Boolean) as string[];
+  const ids = [androidId, iosId, ...expoIds].filter(Boolean) as string[];
+  const bad = ids.find((id) => /^com\.example\b|^(com\.)?yourcompany\b|^org\.reactjs\.native\.example|^com\.(myapp|my_app|helloworld)$/i.test(id));
+  add({
+    id: 'app-id',
+    title: 'A real app ID (not com.example)',
+    ok: ids.length > 0 && !bad,
+    applies: ids.length > 0 || expo.length > 0,
+    why: 'Google Play refuses uploads with a com.example package name, and the ID can never be changed after the first release. It should be your domain backwards, like com.yourname.appname.',
+    found: bad ? `Still “${bad}”` : ids.length ? `Using ${[...new Set(ids)].join(' and ')}` : 'No ios.bundleIdentifier or android.package in the Expo config.',
+    fix: 'Pick a permanent ID like com.yourname.appname and set it for Android (applicationId) and iOS (bundle identifier).',
+    prompt: `My app's ID is ${bad ? `still "${bad}"` : 'not set'}. Please change it to com.<my name>.<app name> (ask me for both) everywhere it's defined: ${stack.flutter ? 'android/app/build.gradle(.kts) applicationId and namespace, the Kotlin/Java package folders, the iOS PRODUCT_BUNDLE_IDENTIFIER in Xcode (all build configurations), and google-services files if any' : expo.length ? 'ios.bundleIdentifier and android.package in app.json' : 'the Android applicationId and the iOS bundle identifier'}. Tell me what to update in Firebase or other consoles that use the ID.`,
+  });
+
+  // ------------------------------------------------------------------ release signing
+  const debugSigned = gradle.find((f) => /release\s*\{[\s\S]{0,400}?signingConfig\s*=?\s*signingConfigs\.(debug|getByName\(\s*["']debug["']\s*\))/.test(f.text));
+  add({
+    id: 'release-signing',
+    title: 'Release builds signed with your own key',
+    ok: !debugSigned,
+    applies: gradle.length > 0,
+    why: 'New Flutter and React Native projects sign release builds with the debug key. Google Play rejects those uploads, and the debug key is the same well-known file on every developer’s machine.',
+    found: debugSigned ? `The release build uses the debug signing key in ${debugSigned.path}` : 'Release builds have their own signing config.',
+    fix: 'Create an upload keystore, put its passwords in key.properties (ignored by git), and point the release build at it. Turn on Play App Signing.',
+    prompt: `My Android release build is signed with the debug key (${debugSigned?.path}). Please set up release signing the standard way for this project: generate instructions for creating an upload keystore with keytool, add a release signingConfig that reads storeFile, storePassword, keyAlias and keyPassword from android/key.properties, add key.properties and *.jks to .gitignore, and use that config in the release build type.`,
+    path: debugSigned?.path,
+  });
+
+  // ------------------------------------------------------------------ target SDK
+  const target = gradle.map((f) => ({ f, n: Number(/targetSdk(?:Version)?\s*=?\s*(\d{2})/.exec(f.text)?.[1] ?? NaN) })).find((x) => !Number.isNaN(x.n));
+  add({
+    id: 'target-sdk',
+    title: `Targets Android ${PLAY_TARGET_SDK - 20} (API ${PLAY_TARGET_SDK}) for Google Play`,
+    ok: !target || target.n >= PLAY_TARGET_SDK,
+    applies: !!target,
+    why: `Since 31 August 2026, Google Play only accepts new apps and updates that target API level ${PLAY_TARGET_SDK} or higher. Older targets are blocked in the Play Console.`,
+    found: target ? `targetSdk is ${target.n} in ${target.f.path}` : 'targetSdk comes from the framework.',
+    fix: `Raise targetSdk to ${PLAY_TARGET_SDK} (and compileSdk with it), then test permissions, notifications and edge-to-edge screens.`,
+    prompt: `My Android app targets API ${target?.n} in ${target?.f.path}. Please raise compileSdk and targetSdk to ${PLAY_TARGET_SDK}, update the Android Gradle Plugin and dependencies if needed, and list the behaviour changes between API ${target?.n} and ${PLAY_TARGET_SDK} that I should test (permissions, notifications, edge-to-edge, foreground services).`,
+    path: target?.f.path,
+  });
+
+  // ------------------------------------------------------------------ app name under the icon
+  const label = manifest && /android:label\s*=\s*"([^"@]+)"/.exec(manifest.text)?.[1];
+  const display = plist && /<key>CFBundle(Display)?Name<\/key>\s*<string>([^<$]+)<\/string>/.exec(plist.text)?.[2];
+  const ugly = [label, display].find((n) => n && (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(n) || /^(my[_ ]?app|flutter[_ ]?app|example|runner|app|hello[_ ]?world)$/i.test(n)));
+  add({
+    id: 'app-name',
+    title: 'A real name under the app icon',
+    ok: !ugly,
+    applies: !!(label || display),
+    why: 'This is the name people see on their home screen. “my_app” or “Runner” looks unfinished and makes people uninstall.',
+    found: ugly ? `Shows “${ugly}”` : `Shows “${label ?? display}”`,
+    fix: 'Set android:label in AndroidManifest.xml and CFBundleDisplayName in Info.plist to your app’s name.',
+    prompt: `My app shows "${ugly}" under its icon. Please set the Android label (AndroidManifest.xml android:label) and the iOS CFBundleDisplayName (Info.plist) to the real app name (ask me for it if you can't tell), keeping it under 12 characters if possible so it isn't cut off.`,
+  });
+
+  // ------------------------------------------------------------------ app icon
+  const icon = dep(/flutter_launcher_icons|icons_launcher/) || expo.some((f) => /["']?icon["']?\s*:\s*["']/.test(f.text)) || all.some((f) => /mipmap-anydpi-v26\/ic_launcher\.xml$|AppIcon\.appiconset\/Contents\.json$/.test(f.path) && !stack.flutter);
+  add({
+    id: 'app-icon',
+    title: 'Your own app icon',
+    ok: icon,
+    applies: stack.flutter || expo.length > 0,
+    why: 'New Flutter and Expo apps ship with the default logo. Stores reject placeholder icons, and people won’t tap an app that looks like a template.',
+    found: icon ? 'An icon is configured.' : stack.flutter ? 'No flutter_launcher_icons setup found. If you replaced the icons by hand, you can ignore this.' : 'No icon set in the Expo config.',
+    fix: stack.flutter ? 'Add flutter_launcher_icons with a 1024×1024 PNG and run it to make every size for Android and iOS.' : 'Set "icon" (1024×1024 PNG) and android.adaptiveIcon in app.json.',
+    prompt: stack.flutter
+      ? 'Please set up flutter_launcher_icons (dev dependency) with an assets/icon/icon.png (1024x1024, no transparency for iOS) and an Android adaptive icon, add the config to pubspec.yaml, and tell me the command to generate the icons.'
+      : 'Please set "icon" and "android.adaptiveIcon" (foregroundImage + backgroundColor) in app.json, pointing at assets/icon.png (1024x1024). Tell me what images to make.',
+  });
+
+  // ------------------------------------------------------------------ account deletion
+  const accounts = collects || dep(/firebase_auth|supabase_flutter|@react-native-firebase\/auth|@clerk\/clerk-expo|expo-auth-session|amplify_auth|appwrite/) || !!inCode(/createUserWithEmailAndPassword|signUp\(|auth\.signUp|registerUser/);
+  const deletion = inCode(/deleteAccount|delete_account|deleteUser|delete-account|currentUser!?\??\.delete\(\)|auth\.admin\.deleteUser|user\.delete\(\)|Delete (my )?account|deleteMyAccount/i);
+  add({
+    id: 'account-deletion',
+    title: 'People can delete their account in the app',
+    ok: !!deletion,
+    applies: accounts,
+    why: 'Apple (guideline 5.1.1(v)) and Google Play both require apps with sign-up to let people start deleting their account from inside the app, and Google also wants a web link for it. It’s one of the most common rejections.',
+    found: deletion ? `Found in ${deletion.path}` : 'People can sign up, but nothing deletes an account.',
+    fix: 'Add “Delete account” in settings: confirm, delete their data on the server, delete the login, sign them out. Add the same option on a web page for the Play listing.',
+    prompt: `My app lets people sign up but has no way to delete their account, which Apple and Google require. Please add a "Delete account" option in the settings screen that asks for confirmation, then calls a backend function that deletes the user's data and their auth account (${stack.supabase ? 'Supabase: auth.admin.deleteUser in an Edge Function with the service role key' : stack.firebase ? 'Firebase: a Cloud Function, or currentUser.delete() after recent re-authentication' : 'using our auth provider'}), and signs them out. Also create a simple web page explaining how to request deletion, for the Play Store listing.`,
+  });
+
+  // ------------------------------------------------------------------ Sign in with Apple
+  const social = dep(/google_sign_in|flutter_facebook_auth|@react-native-google-signin|react-native-fbsdk|expo-auth-session|sign_in_button|firebase_ui_oauth_google/) || !!inCode(/GoogleSignIn|signInWithGoogle|GoogleAuthProvider|FacebookAuthProvider|signInWithOAuth\(\s*\{?\s*provider:\s*["'](google|facebook)/);
+  const apple = dep(/sign_in_with_apple|expo-apple-authentication|@invertase\/react-native-apple-authentication|firebase_ui_oauth_apple/) || !!inCode(/AppleAuthProvider|OAuthProvider\(\s*["']apple\.com|signInWithApple|provider:\s*["']apple|ASAuthorizationAppleIDProvider/);
+  add({
+    id: 'apple-login',
+    title: 'Sign in with Apple next to Google or Facebook login',
+    ok: apple,
+    applies: hasIos && social,
+    why: 'If the iOS app offers Google or Facebook login, Apple (guideline 4.8) requires an equally private option, and Sign in with Apple is the usual one. Without it, review sends the app back.',
+    found: apple ? 'Sign in with Apple is there.' : 'Google or Facebook login, but no Sign in with Apple.',
+    fix: 'Add Sign in with Apple on the iOS login screen (sign_in_with_apple for Flutter, expo-apple-authentication for Expo).',
+    prompt: `My iOS app offers Google/Facebook login but not Sign in with Apple, which App Review requires (guideline 4.8). Please add Sign in with Apple to the login screen using ${stack.flutter ? 'sign_in_with_apple' : 'expo-apple-authentication'}${stack.firebase ? ' and Firebase Auth (OAuthProvider apple.com)' : stack.supabase ? ' and supabase.auth.signInWithIdToken' : ''}, add the capability to the iOS project, and tell me what to set up in the Apple Developer account.`,
+  });
+
+  // ------------------------------------------------------------------ iOS permission messages
+  if (plist) {
+    const needs: [RegExp, string, string][] = [
+      [/image_picker|camera\b|mobile_scanner|qr_code_scanner|expo-camera|react-native-vision-camera|expo-image-picker|react-native-image-picker/, 'NSCameraUsageDescription', 'camera'],
+      [/image_picker|photo_manager|expo-image-picker|expo-media-library|react-native-image-picker/, 'NSPhotoLibraryUsageDescription', 'photo library'],
+      [/geolocator|location\b|google_maps_flutter|expo-location|react-native-geolocation|react-native-maps/, 'NSLocationWhenInUseUsageDescription', 'location'],
+      [/record\b|flutter_sound|speech_to_text|audio_waveforms|expo-av|react-native-audio|react-native-voice/, 'NSMicrophoneUsageDescription', 'microphone'],
+      [/contacts_service|flutter_contacts|expo-contacts|react-native-contacts/, 'NSContactsUsageDescription', 'contacts'],
+      [/local_auth|expo-local-authentication|react-native-biometrics/, 'NSFaceIDUsageDescription', 'Face ID'],
+    ];
+    const missing = needs.filter(([re, key]) => dep(re) && !plist.text.includes(`<key>${key}</key>`));
+    add({
+      id: 'ios-permissions',
+      title: 'iOS permission messages',
+      ok: missing.length === 0,
+      applies: needs.some(([re]) => dep(re)),
+      why: 'iOS shows your message when the app asks for the camera, photos or location. If it’s missing, the app crashes the moment it asks, and App Review rejects it. Vague text like “needs access” gets rejected too.',
+      found: missing.length ? `Missing in ${plist.path}: ${missing.map(([, k]) => k).join(', ')}` : 'Every permission the app uses has a message.',
+      fix: 'Add each missing key to Info.plist with a sentence that says why, like “Take a photo of your receipt to add it to your expenses.”',
+      prompt: `My iOS Info.plist (${plist.path}) is missing ${missing.map(([, k, what]) => `${k} (${what})`).join(', ')}, which the app's packages need. Please add each key with a specific, user-facing reason based on how the app actually uses it (look at the code), not generic text like "This app needs access".`,
+      path: plist.path,
+    });
+  }
+
+  // ------------------------------------------------------------------ privacy manifest
+  const nativeIos = stack.ios && !stack.mobile;
+  const manifestFile = all.find((f) => /PrivacyInfo\.xcprivacy$/.test(f.path) && !/Pods|\.symlinks/.test(f.path));
+  add({
+    id: 'privacy-manifest',
+    title: 'An iOS privacy manifest',
+    ok: !!manifestFile,
+    applies: nativeIos,
+    why: 'Apple needs a PrivacyInfo.xcprivacy that says which “required reason” APIs the app uses (saved settings, file timestamps, disk space…) and what data it collects. Uploads without one get an ITMS-91053 rejection email.',
+    found: manifestFile ? `Found: ${manifestFile.path}` : 'No PrivacyInfo.xcprivacy in the iOS app.',
+    fix: 'Add PrivacyInfo.xcprivacy to the app target (Xcode → New File → App Privacy) and list the APIs and data types the app uses.',
+    prompt: `My iOS app has no privacy manifest. Please add ios/${stack.flutter ? 'Runner' : '<app target>'}/PrivacyInfo.xcprivacy to the app target with NSPrivacyAccessedAPITypes for the required-reason APIs this app and its plugins use (for example UserDefaults: CA92.1 if it uses shared_preferences / AsyncStorage), NSPrivacyCollectedDataTypes matching what we collect, and NSPrivacyTracking false unless we track. Explain each entry so I can check it.`,
+  });
+
+  // ------------------------------------------------------------------ handles no internet
+  const net = dep(/connectivity_plus|internet_connection_checker|@react-native-community\/netinfo|expo-network/) || !!inCode(/SocketException|NetworkError|isConnected|ConnectivityResult|NetInfo|onlineManager|URLError\.notConnectedToInternet|UnknownHostException/);
+  add({
+    id: 'offline',
+    title: 'Says something useful when there’s no internet',
+    ok: net,
+    applies: hasAndroid || hasIos,
+    why: 'Phones lose signal in lifts, trains and basements. An app that spins forever or shows a raw error there gets one-star reviews, and App Review tests it on bad networks.',
+    found: net ? 'The app checks for network errors or connectivity.' : 'Nothing handles being offline or a failed request.',
+    fix: 'Catch network errors around requests and show a friendly “You’re offline, try again” with a retry button.',
+    prompt: `My app doesn't handle being offline. Please add a small, consistent way to handle network failures: catch connection errors around API calls, show a friendly offline message with a Retry button instead of an endless spinner or raw error, and ${stack.flutter ? 'use connectivity_plus' : 'use @react-native-community/netinfo'} to show a banner when the connection drops.`,
+  });
 }

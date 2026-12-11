@@ -11,6 +11,7 @@ import { squarify } from './ui/treemap.js';
 import { $, h } from './ui/dom.js';
 import { checkRegistries, findingKey, markFine, runShip, unmarkFine, type Project, type ShipFinding, type ShipReport } from './core/ship/index.js';
 import { vibeApp } from './samples/vibeapp.js';
+import { flutterApp } from './samples/flutterapp.js';
 import { renderSharedShip, renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
 import { decodeShared, SHARE_PREFIX } from './core/share.js';
 import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
@@ -668,6 +669,7 @@ const shipDeps: ShipDeps = {
     location.hash = `#/ship/gh/${r.owner}/${r.repo}`;
   },
   onExample: () => (location.hash = '#/ship/example'),
+  onAppExample: () => (location.hash = '#/ship/example-app'),
 };
 
 function shipBusy(text: string) {
@@ -810,6 +812,7 @@ function route() {
     const gh = /^#\/ship\/gh\/([\w.-]+)\/([\w.-]+)$/.exec(hash);
     if (gh) return void checkProject(fromGitHub(`https://github.com/${gh[1]}/${gh[2]}`, shipBusy), `${SITE}${hash}`);
     if (hash === '#/ship/example') return void checkProject(Promise.resolve(vibeApp()), `${SITE}#/ship/example`);
+    if (hash === '#/ship/example-app') return void checkProject(Promise.resolve(flutterApp()), `${SITE}#/ship/example-app`);
     if (hash === '#/ship/report' && shipReport) return renderShip();
     return renderShipHome(app, shipDeps);
   }

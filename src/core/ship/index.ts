@@ -8,6 +8,7 @@ import { CONFIG_FILE, loadConfig, type LoadedConfig } from '../config.js';
 import { checkLive, type Get } from './live.js';
 import { confidenceOf } from './confidence.js';
 import { SITE } from '../summary.js';
+import { findKeys, maskLine } from './secrets.js';
 
 export { CONFIDENCE_LABEL, CONFIDENCE_TEXT, confidenceOf } from './confidence.js';
 
@@ -86,6 +87,8 @@ export function runShip(project: Project, config: LoadedConfig = loadConfig(proj
   }
   for (const c of checks) if (c.status === 'fail') c.count = findings.filter((f) => f.check === c.id).length;
 
+  // Whatever check found it, an excerpt never shows a key.
+  for (const f of findings) if (f.excerpt) f.excerpt = maskLine(f.excerpt, findKeys(f.excerpt).map((k) => k.value));
   findings.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || (a.path ?? '').localeCompare(b.path ?? '') || (a.line ?? 0) - (b.line ?? 0));
 
   if (stack.next || stack.spa || stack.mobile) {
