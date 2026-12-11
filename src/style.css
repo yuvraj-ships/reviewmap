@@ -1787,6 +1787,59 @@ body.dragging.ship-mode .drop-zone,
   opacity: 0.55;
 }
 
+/* Ready to launch? */
+.ready-pct.good { color: var(--add); }
+.ready-pct.warn { color: var(--medium); }
+.ready-pct.bad { color: var(--critical); }
+.ready-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+.ready-item {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.ready-item strong {
+  display: block;
+  font-weight: 600;
+}
+.ready-item p {
+  margin: 6px 0;
+  max-width: 64ch;
+}
+.ready-mark {
+  font-weight: 700;
+  color: var(--critical);
+}
+.ready-item.done .ready-mark {
+  color: var(--add);
+}
+.ready-item.done {
+  padding: 8px 0;
+}
+.ready-item summary {
+  cursor: pointer;
+  list-style: none;
+}
+.ready-item summary::-webkit-details-marker {
+  display: none;
+}
+.ready-item summary strong::after {
+  content: ' ▸';
+  color: var(--faint);
+  font-weight: 400;
+}
+.ready-item details[open] summary strong::after {
+  content: ' ▾';
+}
+.ready-item details > .btn {
+  margin-top: 4px;
+}
+
 /* Share links */
 .share-opt {
   width: 100%;

@@ -9,6 +9,7 @@ import { bills, packages } from './extra.js';
 import { AI_CALL, AI_USE, AUTH_SIGNAL, DB_CONTEXT, DB_WRITE, EMAIL, PUBLIC_AUTH_ROUTE, RATE_LIMIT, ROUTE_FILE } from './signals.js';
 import { brute, idor, massAssign, money, promptInjection, uploads } from './attacks.js';
 import { nextjs, stripeFulfil, supabase, tricks } from './stack.js';
+import { python, pyRouteUrl } from './python.js';
 import { GENERIC_SECRET, JWT, type KeyKind, findKeys, jwtRole, looksRandom, maskLine } from './secrets.js';
 
 export interface Scanned {
@@ -431,7 +432,9 @@ function routes(c: Ctx): RouteInfo[] {
       ROUTE_FILE.test(f.path) ||
       /^\s*(['"])use server\1/m.test(f.text.slice(0, 300)) ||
       /\b(app|router|server)\.(post|put|patch|delete)\s*\(/.test(f.text) ||
-      /@(app|router|bp|api)\.(post|put|patch|delete|route)\(/.test(f.text);
+      /@(app|router|bp|api|\w+_bp|\w+_router)\.(post|put|patch|delete|route|api_route)\(/.test(f.text) ||
+      // Django: function views that take a request, and class-based views
+      (/(^|\/)views?(\/[\w]+)?\.py$|(^|\/)(api|viewsets?)\.py$/.test(f.path) && /def\s+\w+\(\s*(self,\s*)?request\b|class\s+\w+\([^)]*(APIView|ViewSet|View|CreateView|UpdateView|DeleteView|FormView)\b/.test(f.text));
     if (!isRoute || /webhook/i.test(f.path)) continue;
     const write = DB_CONTEXT.test(f.text) ? firstLine(f, DB_WRITE) : undefined;
     out.push({
@@ -459,7 +462,7 @@ const apiAuth: Check = {
       const does = [r.ai && 'calls your AI provider, so you pay for every request', r.write && 'changes your database', r.email && 'sends emails from your domain'].filter(Boolean) as string[];
       let sev: ShipSeverity = r.admin ? 'critical' : r.ai || r.write ? 'high' : 'medium';
       if (middleware) sev = down(sev);
-      const url = routeUrl(r.f.path);
+      const url = routeUrl(r.f.path) ?? (r.f.path.endsWith('.py') ? pyRouteUrl(r.f.text) : undefined);
       const line = r.ai ?? r.write ?? r.email;
       out.push({
         check: 'api-auth',
@@ -761,6 +764,6 @@ const dataFiles: Check = {
   },
 };
 
-export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, config, dataFiles];
+export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, config, dataFiles];
 
 export { isDocs, isTest };

@@ -65,7 +65,7 @@ describe('MCP server', () => {
     expect(init.result.protocolVersion).toBe('2025-06-18');
     expect(init.result.capabilities.tools).toBeDefined();
     expect(call('notifications/initialized', undefined, true)).toBeUndefined();
-    expect(call('tools/list')!.result.tools.map((t: { name: string }) => t.name)).toEqual(['review_changes', 'review_diff', 'check_launch', 'estimate_bill', 'check_will_it_break', 'check_my_work', 'check_scope', 'describe_changes', 'plan_split', 'list_rules']);
+    expect(call('tools/list')!.result.tools.map((t: { name: string }) => t.name)).toEqual(['review_changes', 'review_diff', 'check_launch', 'estimate_bill', 'check_will_it_break', 'check_launch_ready', 'check_my_work', 'check_scope', 'describe_changes', 'plan_split', 'list_rules']);
   });
   it('reviews a diff', () => {
     const res = call('tools/call', { name: 'review_diff', arguments: { diff: SAMPLES[0]!.diff } })!;

@@ -15,6 +15,10 @@ import { checkResilience } from '../core/ship/resilience.js';
 import { breakPrompt, formatBreakMarkdown, formatBreakText } from './resilience.js';
 import { formatBillMarkdown, formatBillText } from './bill.js';
 import { addAllowRule, allowRuleFor, applyFixes, collectProject, formatShipMarkdown, formatShipText, shipJson } from './ship.js';
+import { formatShipSarif } from './ship-sarif.js';
+import { checkReadiness, readyPrompt } from '../core/ship/ready.js';
+import { formatReadyMarkdown, formatReadyText } from './ready.js';
+import { formatPrecommit, installPrecommit, precommitFindings, stagedProject, uninstallPrecommit } from './precommit.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
 import { checkInstall, formatCheatMarkdown, formatCheatText, installHooks, runHook, settingsPath } from './seatbelt.js';
@@ -43,6 +47,8 @@ Usage
   reviewmap ship [folder]      launch check: is this app safe to put online?
   reviewmap bill [folder]      a rough monthly bill for the AI calls in your app
   reviewmap break [folder]     will it break? double taps, repeated webhooks, slow networks
+  reviewmap ready [folder]     is it ready to launch? title, preview image, privacy page, 404…
+  reviewmap precommit --install  stop commits that contain secret keys or .env files
   reviewmap cheat              did the AI cheat? (skipped tests, weakened checks, loosened CI)
   reviewmap seatbelt --install stop Claude Code from running dangerous commands or cheating
   reviewmap describe           write a pull request description from the changes
@@ -63,7 +69,8 @@ Pre-push hook:  npx reviewmap --fail-on critical
 Settings:       .reviewmap.json in the repo root (ignore paths, turn rules off, watch paths, your own rules)
 
 Launch check options (reviewmap ship)
-  -f, --format <name>    text (default), markdown, json, prompt (one prompt to fix
+  -f, --format <name>    text (default), markdown, json, sarif (GitHub's Security
+                         tab), prompt (one prompt to fix
                          everything with an AI coding tool), patch (the ready-made
                          fixes, for git apply) or badge (Markdown for your README)
       --fix              apply the ready-made fixes to your files. Review them with
@@ -82,6 +89,17 @@ AI bill (reviewmap bill)
       --users <n>        active users a day (default 100)
       --calls <n>        times each user uses each AI feature a day (default 3)
   -f, --format <name>    text (default), markdown or json
+
+Ready to launch? (reviewmap ready)
+  -f, --format <name>    text (default), markdown (a checklist), json, or prompt (one
+                         prompt that adds everything missing)
+      --fail-under <n>   exit with code 1 if less than n% is done
+
+Pre-commit hook (reviewmap precommit)
+      --install          add it to this repo's pre-commit hook (keeps any hook you have)
+      --uninstall        take it out again
+  Without options it checks the staged files and exits with 1 if a commit would add a
+  secret key, a filled-in .env file, a private key or a database file. Offline and fast.
 
 Will it break? (reviewmap break)
   -f, --format <name>    text (default), markdown (with a checklist), json, or prompt
@@ -135,6 +153,8 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'ship') return ship(argv.slice(1));
   if (argv[0] === 'bill') return bill(argv.slice(1));
   if (argv[0] === 'break') return breaks(argv.slice(1));
+  if (argv[0] === 'precommit') return precommit(argv.slice(1));
+  if (argv[0] === 'ready') return ready(argv.slice(1));
   if (argv[0] === 'cheat') return cheat(argv.slice(1));
   if (argv[0] === 'seatbelt') return seatbelt(argv.slice(1));
   if (argv[0] === 'describe' || argv[0] === 'split' || argv[0] === 'scope') return extra(argv[0], argv.slice(1));
@@ -258,7 +278,7 @@ async function ship(argv: string[]): Promise<number> {
     return 0;
   }
   const format = values.format!;
-  if (!['text', 'markdown', 'json', 'prompt', 'patch', 'badge'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, prompt, patch or badge.`);
+  if (!['text', 'markdown', 'json', 'sarif', 'prompt', 'patch', 'badge'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, sarif, prompt, patch or badge.`);
   const failOn = values['fail-on'] as ShipSeverity | undefined;
   if (failOn && !SHIP_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use ${SHIP_LEVELS.join(', ')}.`);
   if (positionals.length > 1) throw new UsageError('Give one folder at most.');
@@ -306,6 +326,7 @@ async function ship(argv: string[]): Promise<number> {
   const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
   if (format === 'patch') process.stdout.write(unifiedDiff(fixes.changes));
   else if (format === 'json') process.stdout.write(shipJson(r));
+  else if (format === 'sarif') process.stdout.write(formatShipSarif(r, VERSION));
   else if (format === 'markdown') process.stdout.write(formatShipMarkdown(r));
   else if (format === 'prompt') process.stdout.write(allFixesPrompt(r) + '\n');
   else if (format === 'badge') process.stdout.write(badgeMarkdown(r) + '\n');
@@ -313,6 +334,73 @@ async function ship(argv: string[]): Promise<number> {
 
   if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;
   return 0;
+}
+
+function ready(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      format: { type: 'string', short: 'f', default: 'text' },
+      'fail-under': { type: 'string' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const format = values.format!;
+  if (!['text', 'markdown', 'json', 'prompt'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json or prompt.`);
+  if (positionals.length > 1) throw new UsageError('Give one folder at most.');
+  const r = checkReadiness(collectProject(positionals[0] ?? '.'));
+  const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+  if (format === 'json') process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  else if (format === 'markdown') process.stdout.write(formatReadyMarkdown(r));
+  else if (format === 'prompt') process.stdout.write(readyPrompt(r) + '\n');
+  else process.stdout.write(formatReadyText(r, { color }));
+  const under = values['fail-under'] === undefined ? undefined : Number(values['fail-under']);
+  if (under !== undefined && !(under >= 0 && under <= 100)) throw new UsageError('--fail-under takes a number from 0 to 100.');
+  return under !== undefined && r.percent < under ? 1 : 0;
+}
+
+function precommit(argv: string[]): number {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      install: { type: 'boolean' },
+      uninstall: { type: 'boolean' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  if (values.install) {
+    const res = installPrecommit(process.cwd());
+    const msg = {
+      installed: `Installed. Every commit in this repo is now checked for secret keys, .env files and private keys.\nHook: ${res.file}`,
+      added: `Added to your existing pre-commit hook: ${res.file}`,
+      already: `Already installed: ${res.file}`,
+    }[res.status];
+    process.stdout.write(msg + '\n');
+    return 0;
+  }
+  if (values.uninstall) {
+    const file = uninstallPrecommit(process.cwd());
+    process.stdout.write(file ? `Removed from ${file}\n` : 'The hook isn’t installed.\n');
+    return 0;
+  }
+  const color = values['no-color'] ? false : values.color ? true : process.stderr.isTTY === true && !process.env.NO_COLOR;
+  const found = precommitFindings(stagedProject(process.cwd()), readConfig(process.cwd()));
+  if (!found.length) return 0;
+  process.stderr.write(formatPrecommit(found, { color }));
+  return 1;
 }
 
 function breaks(argv: string[]): number {

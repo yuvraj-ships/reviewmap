@@ -25,7 +25,7 @@ export function wanted(path: string): 'read' | 'name' | 'skip' {
 
 export const isEnvFile = (p: string) => /(^|\/)\.env(\.[\w.-]+)?$/.test(p);
 export const isEnvTemplate = (p: string) => /\.(example|sample|template|dist|defaults|tmpl|tpl)$|\.env\.(example|sample|template)/i.test(p);
-export const isTest = (p: string) => /(^|\/)(__tests__|__mocks__|tests?|spec|specs|fixtures?|mocks?|e2e|cypress|playwright|examples?|samples?|demo|docs?)\/|\.(test|spec|stories|story)\.[\w]+$/i.test(p);
+export const isTest = (p: string) => /(^|\/)(__tests__|__mocks__|tests?|spec|specs|fixtures?|mocks?|e2e|cypress|playwright|examples?|samples?|demo|docs?)\/|\.(test|spec|stories|story)\.[\w]+$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i.test(p);
 export const isDocs = (p: string) => /\.(md|mdx)$/i.test(p);
 
 export type Side = 'client' | 'server' | 'unknown';

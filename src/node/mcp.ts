@@ -14,6 +14,8 @@ import { estimateBill } from '../core/ship/bill.js';
 import { formatBillMarkdown } from './bill.js';
 import { checkResilience } from '../core/ship/resilience.js';
 import { formatBreakMarkdown } from './resilience.js';
+import { checkReadiness, readyPrompt } from '../core/ship/ready.js';
+import { formatReadyMarkdown } from './ready.js';
 import { sinceReview } from '../core/interdiff.js';
 import { runShip } from '../core/ship/index.js';
 import { collectProject, formatShipForAgent } from './ship.js';
@@ -98,6 +100,17 @@ const TOOLS = [
     title: 'Will it break?',
     description:
       'Check a project for things that break for real users rather than security holes: Stripe charges without an idempotency key, webhooks that add credits twice when Stripe retries, pay buttons that can be tapped twice, AI routes that can hit the hosting time limit, pages with no error handling on a bad connection, calls with no timeout, work not awaited in serverless handlers, and requests that can arrive out of order. Returns each problem with a fix, and a checklist to try by hand.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'check_launch_ready',
+    title: 'Ready to launch?',
+    description:
+      'Check a project for the non-security things people notice at launch: a default page title like "Vite + React", no meta description, no link preview image (og:image), the default favicon, no viewport tag, no 404 page, no privacy policy or terms when the app collects data or takes payments, no error tracking, no analytics, no robots.txt or sitemap, no .env.example, and no way to contact you. Returns a percentage, what is missing, and instructions to add each.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Project folder. Defaults to the folder the server was started in.' } },
@@ -207,6 +220,10 @@ function callTool(name: string, args: Record<string, unknown>, cwd: string) {
         return review(args.diff, 'the diff');
       case 'check_launch':
         return text(formatShipForAgent(runShip(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
+      case 'check_launch_ready': {
+        const rr = checkReadiness(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd));
+        return text(formatReadyMarkdown(rr) + (rr.items.some((i) => i.status === 'fail') ? '\n' + readyPrompt(rr) + '\n' : ''));
+      }
       case 'check_will_it_break':
         return text(formatBreakMarkdown(checkResilience(collectProject(typeof args.path === 'string' && args.path ? args.path : cwd))));
       case 'estimate_bill':

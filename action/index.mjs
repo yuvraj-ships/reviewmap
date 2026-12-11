@@ -1994,7 +1994,7 @@ function wanted(path) {
 }
 var isEnvFile = (p) => /(^|\/)\.env(\.[\w.-]+)?$/.test(p);
 var isEnvTemplate = (p) => /\.(example|sample|template|dist|defaults|tmpl|tpl)$|\.env\.(example|sample|template)/i.test(p);
-var isTest = (p) => /(^|\/)(__tests__|__mocks__|tests?|spec|specs|fixtures?|mocks?|e2e|cypress|playwright|examples?|samples?|demo|docs?)\/|\.(test|spec|stories|story)\.[\w]+$/i.test(p);
+var isTest = (p) => /(^|\/)(__tests__|__mocks__|tests?|spec|specs|fixtures?|mocks?|e2e|cypress|playwright|examples?|samples?|demo|docs?)\/|\.(test|spec|stories|story)\.[\w]+$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i.test(p);
 var isDocs = (p) => /\.(md|mdx)$/i.test(p);
 var SERVER_PATH = /(^|\/)(api|server|servers|backend|functions|lambda|lambdas|edge-functions|workers?|cron|jobs|scripts|routes\/api|app\/api|pages\/api|server\/api|netlify\/functions|supabase\/functions|convex|trpc|actions)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(middleware|route|server|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
 var HARD_SERVER_PATH = /^(api|server|backend|functions)\/|(^|\/)(supabase\/functions|netlify\/functions|pages\/api|app\/api|routes\/api|server\/api|src\/server)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(src\/)?(middleware|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
@@ -2349,10 +2349,10 @@ var bills = {
 var ROUTE_FILE = /(^|\/)(app\/(.*\/)?api\/.*\/route|pages\/api\/.*|src\/routes\/.*\+server|server\/api\/.*|netlify\/functions\/.*|supabase\/functions\/[^/]+\/index|functions\/src\/.*|functions\/.*|^api\/.*)\.(m?[jt]sx?)$/;
 var AI_CALL = /\b(openai|anthropic|generateText|streamText|generateObject|chat\.completions|messages\.create|responses\.create|GoogleGenerativeAI|GoogleGenAI|generateContent|replicate\.run|groq|mistral|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis|openrouter)\b/i;
 var AI_USE = /\.(chat\.completions|messages|responses|completions)\.create\(|\b(generateText|streamText|generateObject|streamObject|generateContent|replicate\.run)\s*\(|fetch\([^)]*(openai|anthropic|googleapis|groq|openrouter)/i;
-var DB_CONTEXT = /\b(prisma|supabase|drizzle|db\b|database|mongoose|knex|sequelize|pool\.query|firestore|collection\(|sql`|kysely|redis|kv\.)/i;
+var DB_CONTEXT = /\b(prisma|supabase|drizzle|db\b|database|mongoose|knex|sequelize|pool\.query|firestore|collection\(|sql`|kysely|redis|kv\.|objects\.|session\.(add|commit|execute|delete)|SessionLocal|get_db|sqlalchemy|tortoise|peewee|cursor\(\))/i;
 var DB_WRITE = /\.(insert|update|upsert|delete|create|createMany|updateMany|deleteMany|destroy|save|set|add|remove|findOneAndUpdate|findOneAndDelete|insertOne|insertMany|updateOne|deleteOne)\s*\(|\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b/;
 var EMAIL = /\.emails\.send\(|sendMail\(|sgMail\.send|resend|postmark|mailgun/i;
-var AUTH_SIGNAL = /\b(auth\(\)|getServerSession|getSession|getUser|currentUser|getAuth|clerk|withAuth|requireAuth|requireUser|ensureAuth|isAuthenticated|verifyToken|verifyIdToken|jwt\.verify|jwtVerify|auth\.getUser|authorization|bearer|x-api-key|CRON_SECRET|validateRequest|getToken\(|req\.user|request\.user|ctx\.user|locals\.user|locals\.session|unauthori[sz]ed|login_required|Depends\(\s*get_current_user|permission_classes|@login_required)\b|status\(\s*401|status:\s*401|\b401\b/i;
+var AUTH_SIGNAL = /\b(auth\(\)|getServerSession|getSession|getUser|currentUser|getAuth|clerk|withAuth|requireAuth|requireUser|ensureAuth|isAuthenticated|verifyToken|verifyIdToken|jwt\.verify|jwtVerify|auth\.getUser|authorization|bearer|x-api-key|CRON_SECRET|validateRequest|getToken\(|req\.user|request\.user|ctx\.user|locals\.user|locals\.session|unauthori[sz]ed|login_required|Depends\(\s*get_current_\w*user|permission_classes|@login_required|LoginRequiredMixin|permission_required|IsAuthenticated|jwt_required|current_user|OAuth2PasswordBearer|HTTPBearer|is_authenticated)\b|status\(\s*401|status:\s*401|\b401\b/i;
 var RATE_LIMIT = /rate.?limit|ratelimit|limiter|upstash|throttle|slowDown|quota|credits|usage.?limit|max.?requests|arcjet/i;
 var PUBLIC_AUTH_ROUTE = /(^|\/|-|_)(sign-?up|signin|sign-in|log-?in|register|forgot|reset|verify|otp|magic-?link|login-code|callback)(\/|\.|-|_|$)|(^|\/)auth\//i;
 function isHandler(path, text) {
@@ -2890,12 +2890,114 @@ var tricks = {
   }
 };
 
+// src/core/ship/python.ts
+var PY = /\.py$/;
+var DEV = /(^|\/|_|\.)(dev|local|test|tests|development|conftest)(\.|_|\/|$)/i;
+var USER_INPUT = /\brequest\.(args|form|values|json|get_json|data|GET|POST|FILES|files|query_params|path_params|body|cookies|headers)\b|\bawait\s+request\.(json|form|body)\(\)/;
+var at4 = (p, line) => `\`${p}\`${line ? ` (line ${line})` : ""}`;
+function finding3(f, line, severity, title, what, fix, prompt) {
+  return { check: "python", severity, title, what, fix, prompt, path: f.path, line, excerpt: line ? f.lines[line - 1]?.trim().slice(0, 160) : void 0 };
+}
+function eachLine(f, fn) {
+  f.lines.forEach((text, i) => {
+    if (/^\s*#/.test(text)) return;
+    fn(text, i + 1);
+  });
+}
+function classWrites(f, line) {
+  let start = line - 1;
+  while (start >= 0 && !/^class\s+\w+/.test(f.lines[start] ?? "")) start--;
+  if (start < 0) return /\b(ModelViewSet|CreateAPIView|UpdateAPIView|DestroyAPIView|ListCreateAPIView)\b|def\s+(post|put|patch|delete)\s*\(/.test(f.text);
+  let end = start + 1;
+  while (end < f.lines.length && !/^\S/.test(f.lines[end] ?? "")) end++;
+  const head = f.lines[start];
+  const body = f.lines.slice(start + 1, end).join("\n");
+  if (/ReadOnlyModelViewSet|ListAPIView\)|RetrieveAPIView\)|ListView|DetailView|TemplateView/.test(head) && !/def\s+(post|put|patch|delete|create|update|destroy)\s*\(/.test(body)) return false;
+  return /\b(ModelViewSet|CreateAPIView|UpdateAPIView|DestroyAPIView|ListCreateAPIView|RetrieveUpdate\w*APIView|CreateModelMixin|UpdateModelMixin|DestroyModelMixin|CreateView|UpdateView|DeleteView|FormView)\b/.test(head) || /def\s+(post|put|patch|delete|create|update|destroy|perform_create|perform_update)\s*\(|@action\([^)]*methods\s*=\s*\[[^\]]*["'](post|put|patch|delete)/i.test(body);
+}
+var python = {
+  id: "python",
+  name: "Django, Flask and FastAPI",
+  passed: "No hard-coded secret keys, open CORS, views anyone can change data through, or user input passed to eval, pickle, the shell or a template.",
+  applies: (c) => c.files.some((f) => PY.test(f.path)),
+  run(c) {
+    const out = [];
+    for (const f of c.files) {
+      if (!PY.test(f.path) || f.test) continue;
+      const dev = DEV.test(f.path);
+      const settings = /(^|\/)settings(\/[\w]+)?\.py$|(^|\/)(config|settings)\.py$/.test(f.path);
+      eachLine(f, (text, line) => {
+        if (settings && !dev && /^\s*SECRET_KEY\s*=\s*(r|b)?["'][^"']{8,}["']/.test(text)) {
+          out.push(
+            finding3(f, line, "high", "Django SECRET_KEY is written in the code", "Anyone who sees this code can forge login sessions, password-reset links and signed cookies for any user.", ["Read SECRET_KEY from an environment variable and generate a new one for production.", "The old value is in your git history, so replace it, don\u2019t just move it."], `${at4(f.path, line)} hard-codes Django's SECRET_KEY. Please read it from a DJANGO_SECRET_KEY environment variable (fail to start in production if it's missing), add it to .env.example with an empty value, and tell me how to generate a new one. Don't print the old value.`)
+          );
+        }
+        if (/\b(app\.secret_key|app\.config\[\s*["']SECRET_KEY["']\s*\]|JWT_SECRET_KEY["']?\s*\]?)\s*=\s*["'][^"']{4,}["']/.test(text) && !dev) {
+          out.push(
+            finding3(f, line, "high", "Flask secret key is written in the code", "Flask signs session cookies with this key. Anyone who knows it can make a cookie that logs them in as any user.", ["Read the key from an environment variable and generate a new random one."], `${at4(f.path, line)} sets the Flask secret key to a value written in the code. Please read it from a SECRET_KEY environment variable instead, add it to .env.example with an empty value, and tell me how to generate a strong one (python -c "import secrets; print(secrets.token_hex(32))"). Don't print the old value.`)
+          );
+        }
+        if (settings && !dev && /^\s*ALLOWED_HOSTS\s*=\s*\[\s*["']\*["']\s*\]/.test(text)) {
+          out.push(finding3(f, line, "medium", "Django accepts any host name", 'With ALLOWED_HOSTS = ["*"], password-reset emails and absolute links can be made to point at an attacker\u2019s domain.', ["List your real domains in ALLOWED_HOSTS, read from an environment variable."], `${at4(f.path, line)} sets ALLOWED_HOSTS to ["*"]. Please read the allowed host names from an ALLOWED_HOSTS environment variable (comma-separated), with localhost allowed when DEBUG is on.`));
+        }
+        if (/permission_classes\s*=\s*[[(]\s*(permissions\.)?AllowAny\b/.test(text) && classWrites(f, line)) {
+          out.push(finding3(f, line, "high", "A view that changes data is open to everyone (AllowAny)", "AllowAny means no login is needed. This view can create, change or delete records, so anyone on the internet can do that too.", ["Use IsAuthenticated (and check the record belongs to the user), or limit AllowAny to read-only actions."], `${at4(f.path, line)} uses AllowAny on a Django REST Framework view that changes data. Please change it to IsAuthenticated, make sure users can only change their own records (filter the queryset by request.user), and keep AllowAny only on actions that are meant to be public, if any.`));
+        }
+        if (settings && /DEFAULT_PERMISSION_CLASSES[\s\S]{0,80}AllowAny/.test(f.lines.slice(line - 1, line + 3).join("\n")) && /DEFAULT_PERMISSION_CLASSES/.test(text)) {
+          out.push(finding3(f, line, "high", "Every API view is public by default (AllowAny)", "Django REST Framework is set so that any view without its own permission_classes can be called without logging in. One forgotten view is enough.", ["Set DEFAULT_PERMISSION_CLASSES to IsAuthenticated and open up only the views that must be public."], `${at4(f.path, line)} makes AllowAny the default permission for Django REST Framework. Please change the default to IsAuthenticated, then add permission_classes = [AllowAny] only to views that must work logged out (like sign-up and login), and list them for me.`));
+        }
+        if (/^\s*@csrf_exempt\b/.test(text) && !/webhook|callback|hook/i.test(f.path + (f.lines[line] ?? "") + (f.lines[line + 1] ?? ""))) {
+          out.push(finding3(f, line, "medium", "CSRF protection turned off for a view", "Another website can make a logged-in user\u2019s browser send this request without them knowing (change their email, delete something).", ["Remove @csrf_exempt and send the CSRF token from your frontend. Only webhooks from other services should be exempt, and they must check a signature."], `${at4(f.path, line)} turns off CSRF protection with @csrf_exempt. If this isn't a webhook, please remove it and send the CSRF token from the frontend (the csrftoken cookie in an X-CSRFToken header). If it is a webhook, verify the sender's signature instead.`));
+        }
+        const corsAll = /^\s*(CORS_ALLOW_ALL_ORIGINS|CORS_ORIGIN_ALLOW_ALL)\s*=\s*True/.test(text) || /allow_origins\s*=\s*\[\s*["']\*["']\s*\]/.test(text) || /CORS\([^)]*origins\s*=\s*["']\*["']/.test(text);
+        if (corsAll && /CORS_ALLOW_CREDENTIALS\s*=\s*True|allow_credentials\s*=\s*True|supports_credentials\s*=\s*True/.test(f.text) && !dev) {
+          out.push(finding3(f, line, "high", "Any website can make logged-in requests to your API", "CORS allows every origin together with cookies or credentials. A malicious site can act as your logged-in users and read the answers.", ["Replace the wildcard with a list of your own domains, read from an environment variable."], `${at4(f.path, line)} allows CORS from every origin with credentials. Please restrict the allowed origins to our own domains (from an ALLOWED_ORIGINS environment variable, with localhost in development) and keep credentials on.`));
+        }
+        if (/jwt\.decode\([^)]*(verify_signature["']?\s*:\s*False|verify\s*=\s*False)/.test(text)) {
+          out.push(finding3(f, line, "high", "Login token read without checking it", "The signature check is turned off, so anyone can write their own token and be treated as any user, including an admin.", ["Remove verify_signature False / verify=False and pass your secret and the algorithm you sign with."], `${at4(f.path, line)} decodes a JWT with signature verification turned off. Please verify it with the server-only secret and an explicit algorithms=[...] list, and return 401 if it fails.`));
+        }
+        if (/\b(eval|exec)\s*\(/.test(text) && USER_INPUT.test(text)) {
+          out.push(finding3(f, line, "critical", "Runs code sent by the user (eval/exec)", "Whatever the person sends is run as Python on your server. They can read your keys, your database and every file.", ["Never pass request data to eval or exec. Parse it (json.loads, int(), ast.literal_eval for plain values) instead."], `${at4(f.path, line)} passes request data to eval/exec, which lets anyone run code on my server. Please replace it with safe parsing (json.loads, int(), float(), or ast.literal_eval for plain literals) and validate the result.`));
+        }
+        if (/\bpickle\.loads?\s*\(|\bdill\.loads?\s*\(|\bjoblib\.load\s*\(/.test(text) && (USER_INPUT.test(text) || /request|upload|redis|cache|cookie/i.test(text))) {
+          out.push(finding3(f, line, "high", "Unpickles data that may come from outside", "Loading a pickle runs code that\u2019s inside it. If anyone can send or change this data, they can run anything on your server.", ["Use JSON for data that comes from users, other services or a cache."], `${at4(f.path, line)} unpickles data that may come from outside my server. Please switch this to JSON (or another format that can't run code) and validate the fields after loading.`));
+        }
+        if (/\byaml\.load\s*\(/.test(text) && !/SafeLoader|safe_load|CSafeLoader/.test(text)) {
+          out.push(finding3(f, line, "medium", "yaml.load can run code", "Without SafeLoader, a YAML file can create Python objects and run code when it\u2019s loaded.", ["Use yaml.safe_load instead."], `${at4(f.path, line)} uses yaml.load without SafeLoader. Please change it to yaml.safe_load.`));
+        }
+        if ((/\bos\.(system|popen)\s*\(\s*(f["']|[^)]*(\+|%|\.format\())/.test(text) || /\bsubprocess\.\w+\(/.test(text) && /shell\s*=\s*True/.test(text) && /f["']|\+|%\s*\(|\.format\(|request/.test(text)) && !dev) {
+          out.push(finding3(f, line, "high", "Builds a shell command from text", "If any part comes from a user (a file name, a URL, a form field), they can add \u201C; rm -rf /\u201D or steal your keys. This is command injection.", ["Use subprocess.run([...]) with a list of arguments and without shell=True."], `${at4(f.path, line)} builds a shell command by joining text. Please rewrite it with subprocess.run([...], check=True, timeout=...) and a list of arguments (no shell=True), and validate any value that comes from a user.`));
+        }
+        if (/render_template_string\s*\(/.test(text) && (/f["']|\+|\.format\(|%\s*[(\w]/.test(text) || USER_INPUT.test(text))) {
+          out.push(finding3(f, line, "high", "Builds a template from user text", "If user text ends up inside the template itself, they can write {{ \u2026 }} that runs code on your server (server-side template injection).", ["Keep the template fixed and pass user values as variables: render_template_string(TEMPLATE, name=name)."], `${at4(f.path, line)} builds a Jinja template from text that may contain user input. Please keep the template string constant and pass the values as keyword arguments instead.`));
+        }
+        if (/\b(Markup|mark_safe)\s*\(\s*(f["']|[^)]*(\+|\.format\(|%))/.test(text) || /\b(Markup|mark_safe)\s*\(/.test(text) && USER_INPUT.test(text)) {
+          out.push(finding3(f, line, "medium", "Marks user text as safe HTML", "Text marked safe isn\u2019t escaped. If it contains anything a user wrote, they can add a script that runs for everyone who views the page.", ["Let the template escape it, or clean it with bleach first."], `${at4(f.path, line)} marks text that may include user input as safe HTML. Please let the template escape it, or sanitize it with bleach (allow-list of tags) before marking it safe.`));
+        }
+        if (/\b(send_file|send_from_directory|FileResponse|open)\s*\(/.test(text) && USER_INPUT.test(text) && !/secure_filename|safe_join|basename/.test(text)) {
+          out.push(finding3(f, line, "high", "Opens a file named by the user", "A request can ask for ../../.env or /etc/passwd and get your secrets back. This is path traversal.", ["Look the file up by an ID, or use werkzeug\u2019s safe_join / secure_filename and check it stays inside one folder."], `${at4(f.path, line)} opens a file using a name from the request. Please prevent path traversal: resolve the path, check it stays inside the intended folder (or look the file up by ID), and return 404 otherwise.`));
+        }
+        if (/\.save\s*\(/.test(text) && /\.filename\b/.test(text) && /request\.files|UploadFile|FILES/.test(f.text) && !/secure_filename|uuid|get_valid_filename/.test(f.text)) {
+          out.push(finding3(f, line, "high", "Saves an upload under the name the user chose", "A file called ../../app.py can overwrite your code. A .html or .svg file can run scripts on your domain.", ["Make your own file name (a random ID), check the type and size, and store uploads outside the code folder."], `${at4(f.path, line)} saves an uploaded file using the user's file name. Please generate a random file name (uuid4 + an allowed extension), check the content type and size, and save it outside the app's code and static folders.`));
+        }
+        if (/\w+\(\s*\*\*\s*(request\.(json|data|form|POST)|request\.get_json\(\)|await\s+request\.json\(\)|data|payload|body)\b/.test(text) && /\b(objects\.create|Model|\.create|User|Profile|Account|Order)\b/.test(text) && USER_INPUT.test(f.text)) {
+          out.push(finding3(f, line, "medium", "Creates a record from every field the user sends", "If the request includes is_admin, role, balance or user_id, those get saved too.", ["Pick the allowed fields by name, or use a serializer / Pydantic model that lists them."], `${at4(f.path, line)} passes every field from the request into a model. Please list the allowed fields explicitly (a DRF serializer with fields=..., or a Pydantic model without the sensitive fields) so users can't set role, is_admin, balance or owner fields.`));
+        }
+      });
+    }
+    return out.slice(0, 20);
+  }
+};
+function pyRouteUrl(text) {
+  return /@\w+\.(post|put|patch|delete|route|api_route)\(\s*["']([^"']+)["']/.exec(text)?.[2];
+}
+
 // src/core/ship/checks.ts
 var RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 var cap = (s, max) => max && RANK[s] > RANK[max] ? max : s;
 var down = (s) => s === "critical" ? "high" : s === "high" ? "medium" : "low";
 var code4 = (p) => `\`${p}\``;
-var at4 = (p, line) => `${code4(p)}${line ? ` (line ${line})` : ""}`;
+var at5 = (p, line) => `${code4(p)}${line ? ` (line ${line})` : ""}`;
 var code_ = (f) => !f.docs && !isEnvFile(f.path) && /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs)$/.test(f.path);
 var NO_PUBLIC_PREFIX = "Do not give it a NEXT_PUBLIC_, VITE_, REACT_APP_, EXPO_PUBLIC_ or PUBLIC_ prefix, because those are copied into the code sent to the browser.";
 function firstLine3(f, re) {
@@ -2930,7 +3032,7 @@ var secrets = {
       if (f.test || f.docs) sev = down(sev);
       sev = cap(sev, kind.max);
       const where2 = publicRepo ? "This repository is public, so anyone can read this key on GitHub right now. Bots scan GitHub for keys within minutes." : client ? "This file is sent to every visitor\u2019s browser. Anyone can open the developer tools, copy the key and use it as you." : "It\u2019s written into the code, so it\u2019s in your git history. Anyone who sees the repo (a teammate, a leak, or everyone if it goes public) can use it.";
-      const finding3 = {
+      const finding4 = {
         check: "secrets",
         severity: sev,
         title: `${kind.name} in ${client ? "code that runs in the browser" : "the code"}`,
@@ -2941,7 +3043,7 @@ var secrets = {
           client ? "Move the code that uses it to the server (an API route, server action or edge function) and have the page call that." : `Read it in the code with process.env.${kind.env} (or your language\u2019s equivalent).`
         ],
         prompt: [
-          `My app has a ${kind.name} written directly in ${at4(f.path, line)}.${client ? " This file runs in the browser, so the key is visible to anyone." : ""}`,
+          `My app has a ${kind.name} written directly in ${at5(f.path, line)}.${client ? " This file runs in the browser, so the key is visible to anyone." : ""}`,
           "Please:",
           "1. Remove the key from the code.",
           `2. Read it from a server-only environment variable called ${kind.env}. ${NO_PUBLIC_PREFIX}`,
@@ -2953,8 +3055,8 @@ var secrets = {
         excerpt: maskLine(f.lines[line - 1] ?? "", values),
         extra: 0
       };
-      seen.set(key2, finding3);
-      out.push(finding3);
+      seen.set(key2, finding4);
+      out.push(finding4);
     };
     for (const f of c.files) {
       if (isEnvFile(f.path) && !isEnvTemplate(f.path)) {
@@ -3042,7 +3144,7 @@ var publicEnv = {
           "Use it only in server code (an API route, server action or edge function) and have the page call that."
         ],
         prompt: [
-          `My app uses the environment variable ${name2}, first in ${at4(f.path, line)}. Because of its prefix, its value is bundled into the browser code, and it holds a secret.`,
+          `My app uses the environment variable ${name2}, first in ${at5(f.path, line)}. Because of its prefix, its value is bundled into the browser code, and it holds a secret.`,
           "Please:",
           `1. Rename it to ${server3} everywhere (code, .env.example and docs). ${NO_PUBLIC_PREFIX}`,
           "2. Move every use of it into server-side code (an API route, server action or edge function) and make the frontend call that instead.",
@@ -3130,7 +3232,7 @@ var databaseRules = {
               title: `Anyone can ${forWhat === "all" ? "change" : forWhat} rows in \u201C${table}\u201D`,
               what: `The policy ${name2} allows ${forWhat === "all" ? "every action" : forWhat} with a rule of \u201Ctrue\u201D, which means anyone, including people who aren\u2019t logged in, using the public key from your website.`,
               fix: ["Change the policy so it checks the user, for example using (auth.uid() = user_id).", "Allow writes only to logged-in users and only on their own rows."],
-              prompt: `In my Supabase migration ${at4(f.path, line)}, the policy ${name2} on the table "${table}" uses "true", so anyone can ${forWhat === "all" ? "insert, update and delete" : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
+              prompt: `In my Supabase migration ${at5(f.path, line)}, the policy ${name2} on the table "${table}" uses "true", so anyone can ${forWhat === "all" ? "insert, update and delete" : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
               path: f.path,
               line
             });
@@ -3141,7 +3243,7 @@ var databaseRules = {
               title: `Anyone can read every row in \u201C${table}\u201D`,
               what: `The policy ${name2} lets anyone read the whole table. That\u2019s fine for public content, but \u201C${table}\u201D sounds like it may hold personal data.`,
               fix: ["If the table holds private data, change the policy to using (auth.uid() = user_id) or similar.", "If the data is meant to be public, you can ignore this."],
-              prompt: `In my Supabase migration ${at4(f.path, line)}, the select policy ${name2} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
+              prompt: `In my Supabase migration ${at5(f.path, line)}, the select policy ${name2} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
               path: f.path,
               line
             });
@@ -3158,7 +3260,7 @@ var databaseRules = {
           title: `Row Level Security is ${disabled ? "turned off" : "not turned on"} for \u201C${table}\u201D`,
           what: `Your Supabase anon key is in your website (that part is normal). Without Row Level Security, that key lets anyone read, change and delete every row in \u201C${table}\u201D straight from their browser.`,
           fix: [`Add a migration with: alter table public.${table} enable row level security;`, "Then add policies that let users see and change only their own rows.", "Check Supabase \u2192 Database \u2192 Tables: every table should say \u201CRLS enabled\u201D."],
-          prompt: `In my Supabase project, the table "${table}" (created in ${at4(f.path, line)}) doesn't have Row Level Security enabled. Please write a new migration that runs "alter table public.${table} enable row level security;" and adds policies so logged-in users can only select, insert, update and delete their own rows (find the right owner column, like user_id). If some rows must be public, add a separate read-only policy for those and explain it.`,
+          prompt: `In my Supabase project, the table "${table}" (created in ${at5(f.path, line)}) doesn't have Row Level Security enabled. Please write a new migration that runs "alter table public.${table} enable row level security;" and adds policies so logged-in users can only select, insert, update and delete their own rows (find the right owner column, like user_id). If some rows must be public, add a separate read-only policy for those and explain it.`,
           path: f.path,
           line
         });
@@ -3179,7 +3281,7 @@ var databaseRules = {
           title: "Supabase admin (service role) key used in browser code",
           what: "The service role key skips every database rule. If browser code uses it, any visitor can take it and read or delete all your data.",
           fix: ["Use the anon or publishable key in the browser.", "Use the service role key only in server code, and rotate it if it was ever deployed."],
-          prompt: `${at4(f.path, line)} runs in the browser but uses the Supabase service role key. Please change the browser code to use the anon/publishable key with the user's session, and move anything that truly needs admin rights into a server-side API route or Supabase Edge Function that checks the user first. ${NO_PUBLIC_PREFIX}`,
+          prompt: `${at5(f.path, line)} runs in the browser but uses the Supabase service role key. Please change the browser code to use the anon/publishable key with the user's session, and move anything that truly needs admin rights into a server-side API route or Supabase Edge Function that checks the user first. ${NO_PUBLIC_PREFIX}`,
           path: f.path,
           line,
           excerpt: maskLine(f.lines[line - 1] ?? "", [])
@@ -3200,7 +3302,7 @@ var databaseRules = {
           title: `${which} rules let anyone ${testMode && !open ? "in until a date" : "read and write"}`,
           what: testMode && !open ? "These are Firebase \u201Ctest mode\u201D rules: until the date runs out, anyone can read and write all your data. After that, your app stops working." : "These rules allow everyone, including people who aren\u2019t logged in, to read and change your data using the config from your website.",
           fix: ["Write rules that require request.auth != null and check that the document belongs to the user.", "Test them in the Firebase console\u2019s Rules Playground before deploying."],
-          prompt: `My Firebase ${which} rules in ${at4(f.path, line)} ${testMode && !open ? 'are still the "test mode" rules with an expiry date' : "allow anyone to read and write"}. Please rewrite them so only logged-in users (request.auth != null) can read and write, and only their own documents (match the owner field to request.auth.uid). Look at how the app reads and writes data so nothing breaks, and keep truly public data read-only.`,
+          prompt: `My Firebase ${which} rules in ${at5(f.path, line)} ${testMode && !open ? 'are still the "test mode" rules with an expiry date' : "allow anyone to read and write"}. Please rewrite them so only logged-in users (request.auth != null) can read and write, and only their own documents (match the owner field to request.auth.uid). Look at how the app reads and writes data so nothing breaks, and keep truly public data read-only.`,
           path: f.path,
           line,
           excerpt: f.lines[line - 1]?.trim()
@@ -3224,7 +3326,8 @@ function routes(c) {
   const out = [];
   for (const f of c.files) {
     if (!code_(f) || f.test || f.side === "client") continue;
-    const isRoute = ROUTE_FILE.test(f.path) || /^\s*(['"])use server\1/m.test(f.text.slice(0, 300)) || /\b(app|router|server)\.(post|put|patch|delete)\s*\(/.test(f.text) || /@(app|router|bp|api)\.(post|put|patch|delete|route)\(/.test(f.text);
+    const isRoute = ROUTE_FILE.test(f.path) || /^\s*(['"])use server\1/m.test(f.text.slice(0, 300)) || /\b(app|router|server)\.(post|put|patch|delete)\s*\(/.test(f.text) || /@(app|router|bp|api|\w+_bp|\w+_router)\.(post|put|patch|delete|route|api_route)\(/.test(f.text) || // Django: function views that take a request, and class-based views
+    /(^|\/)views?(\/[\w]+)?\.py$|(^|\/)(api|viewsets?)\.py$/.test(f.path) && /def\s+\w+\(\s*(self,\s*)?request\b|class\s+\w+\([^)]*(APIView|ViewSet|View|CreateView|UpdateView|DeleteView|FormView)\b/.test(f.text);
     if (!isRoute || /webhook/i.test(f.path)) continue;
     const write = DB_CONTEXT.test(f.text) ? firstLine3(f, DB_WRITE) : void 0;
     out.push({
@@ -3251,7 +3354,7 @@ var apiAuth = {
       const does = [r.ai && "calls your AI provider, so you pay for every request", r.write && "changes your database", r.email && "sends emails from your domain"].filter(Boolean);
       let sev = r.admin ? "critical" : r.ai || r.write ? "high" : "medium";
       if (middleware) sev = down(sev);
-      const url = routeUrl(r.f.path);
+      const url = routeUrl(r.f.path) ?? (r.f.path.endsWith(".py") ? pyRouteUrl(r.f.text) : void 0);
       const line = r.ai ?? r.write ?? r.email;
       out.push({
         check: "api-auth",
@@ -3314,7 +3417,7 @@ var aiCost = {
         title: "AI API called straight from the browser",
         what: "To call the AI provider from the browser, your API key has to be in the browser too. Anyone can take it and use your account, and you get the bill.",
         fix: ["Create a server API route that calls the AI provider with a server-only key.", "Have the page call your route, and add a login check and rate limit to it.", "Rotate the key that was in the browser."],
-        prompt: `${at4(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
+        prompt: `${at5(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
         path: f.path,
         line,
         excerpt: f.lines[line - 1]?.trim()
@@ -3355,7 +3458,7 @@ var injection = {
             title: "SQL query built by gluing text together",
             what: "If any part of this comes from a user (a search box, a URL, a form), they can type SQL that reads or deletes your whole database. This is called SQL injection.",
             fix: ["Use query parameters ($1, ?, or your library\u2019s tagged template) instead of putting values into the SQL text."],
-            prompt: `${at4(f.path, line)} builds a SQL query by inserting values into the SQL string, which allows SQL injection. Please rewrite it (and any similar queries in that file) to use parameterized queries with this project's database library, without changing what the query returns.`,
+            prompt: `${at5(f.path, line)} builds a SQL query by inserting values into the SQL string, which allows SQL injection. Please rewrite it (and any similar queries in that file) to use parameterized queries with this project's database library, without changing what the query returns.`,
             path: f.path,
             line,
             excerpt: text.trim().slice(0, 160)
@@ -3368,7 +3471,7 @@ var injection = {
             title: "Puts raw HTML on the page",
             what: "If this HTML can contain anything a user wrote (a name, a comment, an AI answer), they can add a script that runs for everyone who views it and steals their session.",
             fix: ["Show it as text instead, or clean it with DOMPurify before inserting it."],
-            prompt: `${at4(f.path, line)} inserts raw HTML into the page. If the content can come from users or an AI model, please sanitize it with DOMPurify before rendering (or render it as plain text / with a Markdown renderer that escapes HTML). Keep the current look.`,
+            prompt: `${at5(f.path, line)} inserts raw HTML into the page. If the content can come from users or an AI model, please sanitize it with DOMPurify before rendering (or render it as plain text / with a Markdown renderer that escapes HTML). Keep the current look.`,
             path: f.path,
             line,
             excerpt: text.trim().slice(0, 160)
@@ -3392,21 +3495,21 @@ var authBasics = {
         const line = i + 1;
         const push = (severity, title, what, fix, prompt, excerpt = text.trim().slice(0, 160)) => out.push({ check: "auth-basics", severity, title, what, fix, prompt, path: f.path, line, excerpt });
         if (/algorithms?\s*[:=]\s*\[?\s*["']none["']/i.test(text)) {
-          push("critical", "Login tokens accept \u201Cno signature\u201D", "With the \u201Cnone\u201D algorithm, anyone can make a token that says they\u2019re any user, including an admin.", ['Remove "none" and allow only the algorithm you sign with (for example HS256 or RS256).'], `${at4(f.path, line)} allows the JWT "none" algorithm. Please restrict verification to the single algorithm we sign with.`);
+          push("critical", "Login tokens accept \u201Cno signature\u201D", "With the \u201Cnone\u201D algorithm, anyone can make a token that says they\u2019re any user, including an admin.", ['Remove "none" and allow only the algorithm you sign with (for example HS256 or RS256).'], `${at5(f.path, line)} allows the JWT "none" algorithm. Please restrict verification to the single algorithm we sign with.`);
         } else if (/\bjwt\.decode\(/.test(text) && !hasVerify) {
-          push("high", "Login token read without checking it", "jwt.decode only reads the token, it doesn\u2019t check the signature. Anyone can write their own token and be treated as any user.", ["Use jwt.verify with your secret instead of jwt.decode."], `${at4(f.path, line)} uses jwt.decode to read a login token without verifying it. Please switch to jwt.verify (or the verify function of our auth library) with the server-only secret, and reject the request with 401 if verification fails.`);
+          push("high", "Login token read without checking it", "jwt.decode only reads the token, it doesn\u2019t check the signature. Anyone can write their own token and be treated as any user.", ["Use jwt.verify with your secret instead of jwt.decode."], `${at5(f.path, line)} uses jwt.decode to read a login token without verifying it. Please switch to jwt.verify (or the verify function of our auth library) with the server-only secret, and reject the request with 401 if verification fails.`);
         }
         if (/jwt\.(sign|verify)\([^)]*,\s*["'][^"']{1,64}["']/.test(text)) {
-          push("high", "Login tokens signed with a secret written in the code", "Anyone who sees this code can sign their own tokens and log in as anyone.", ["Generate a long random secret, store it in JWT_SECRET on the server, and read it from the environment.", "Changing it will log everyone out once."], `${at4(f.path, line)} signs or verifies JWTs with a secret written in the code. Please read it from a server-only JWT_SECRET environment variable instead and add JWT_SECRET= to .env.example. Don't print the old value.`, maskLine(text, [/["']([^"']{1,64})["']/.exec(text.slice(text.indexOf("jwt.")))?.[1] ?? ""]));
+          push("high", "Login tokens signed with a secret written in the code", "Anyone who sees this code can sign their own tokens and log in as anyone.", ["Generate a long random secret, store it in JWT_SECRET on the server, and read it from the environment.", "Changing it will log everyone out once."], `${at5(f.path, line)} signs or verifies JWTs with a secret written in the code. Please read it from a server-only JWT_SECRET environment variable instead and add JWT_SECRET= to .env.example. Don't print the old value.`, maskLine(text, [/["']([^"']{1,64})["']/.exec(text.slice(text.indexOf("jwt.")))?.[1] ?? ""]));
         }
         if (/pass(word)?/i.test(text) && /createHash\(\s*["'](md5|sha1|sha256|sha512)["']\)|hashlib\.(md5|sha1|sha256|sha512)|\bmd5\(|\bsha1\(/.test(text)) {
-          push("high", "Passwords hashed with a fast hash", "MD5 and SHA hashes can be cracked by the billion per second. If your database leaks, most passwords are recovered.", ["Use bcrypt, scrypt or argon2 for passwords (or let your auth provider handle them)."], `${at4(f.path, line)} hashes passwords with a fast hash. Please switch to bcrypt (or argon2) and make existing users' passwords upgrade on their next successful login.`);
+          push("high", "Passwords hashed with a fast hash", "MD5 and SHA hashes can be cracked by the billion per second. If your database leaks, most passwords are recovered.", ["Use bcrypt, scrypt or argon2 for passwords (or let your auth provider handle them)."], `${at5(f.path, line)} hashes passwords with a fast hash. Please switch to bcrypt (or argon2) and make existing users' passwords upgrade on their next successful login.`);
         }
         if (/\b(password|passwd|pass|pwd|adminPass\w*)\s*={2,3}\s*["'][^"']{2,}["']/i.test(text) || /["'][^"']{2,}["']\s*={2,3}\s*(password|passwd|pwd)\b/i.test(text)) {
-          push("high", "Password written in the code", `Anyone who can see this ${f.side === "client" ? "page\u2019s JavaScript (that\u2019s everyone)" : "code"} knows the password.`, ["Use a real login (your auth provider) instead of comparing to a fixed password."], `${at4(f.path, line)} compares against a password written in the code. Please replace it with a proper login check using ${authName(c.stack)}, done on the server.`, maskLine(text, [/["']([^"']{2,})["']/.exec(text)?.[1] ?? ""]));
+          push("high", "Password written in the code", `Anyone who can see this ${f.side === "client" ? "page\u2019s JavaScript (that\u2019s everyone)" : "code"} knows the password.`, ["Use a real login (your auth provider) instead of comparing to a fixed password."], `${at5(f.path, line)} compares against a password written in the code. Please replace it with a proper login check using ${authName(c.stack)}, done on the server.`, maskLine(text, [/["']([^"']{2,})["']/.exec(text)?.[1] ?? ""]));
         }
         if (f.side === "client" && (/\b(isAdmin|is_admin|role|user\??\.role)\s*={2,3}\s*["'](admin|owner|superuser|staff)["']/.test(text) || /\b(email|user\??\.email)\s*={2,3}\s*["'][^"'\s]+@[^"'\s]+["']/.test(text))) {
-          push("medium", "Admin check done only in the browser", "Hiding admin buttons in the browser is fine, but if the server doesn\u2019t check too, anyone can call the admin actions directly or flip this check in the developer tools.", ["Make sure every admin API route checks the user\u2019s role on the server."], `${at4(f.path, line)} decides who is an admin in browser code. Please make sure every admin action is also checked on the server (in the API route or database rules), using a role stored on the server, not an email written in the code.`);
+          push("medium", "Admin check done only in the browser", "Hiding admin buttons in the browser is fine, but if the server doesn\u2019t check too, anyone can call the admin actions directly or flip this check in the developer tools.", ["Make sure every admin API route checks the user\u2019s role on the server."], `${at5(f.path, line)} decides who is an admin in browser code. Please make sure every admin action is also checked on the server (in the API route or database rules), using a role stored on the server, not an email written in the code.`);
         }
       });
     }
@@ -3426,16 +3529,16 @@ var config = {
         const line = i + 1;
         const push = (severity, title, what, fix, prompt) => out.push({ check: "config", severity, title, what, fix, prompt, path: f.path, line, excerpt: text.trim().slice(0, 160) });
         if (/settings\.py$|settings\/(base|prod|production)\.py$/.test(f.path) && !devFile && /^\s*DEBUG\s*=\s*True\b/.test(text)) {
-          push("high", "Django debug mode is on", "Debug pages show your code, settings and sometimes secrets to anyone who triggers an error.", ["Set DEBUG from an environment variable and make it False in production."], `${at4(f.path, line)} sets DEBUG = True. Please read it from an environment variable (default False) so production never runs in debug mode, and make sure ALLOWED_HOSTS is set.`);
+          push("high", "Django debug mode is on", "Debug pages show your code, settings and sometimes secrets to anyone who triggers an error.", ["Set DEBUG from an environment variable and make it False in production."], `${at5(f.path, line)} sets DEBUG = True. Please read it from an environment variable (default False) so production never runs in debug mode, and make sure ALLOWED_HOSTS is set.`);
         }
         if (/\.run\([^)]*debug\s*=\s*True/.test(text) && !devFile) {
-          push("medium", "Flask debug mode is on", "The Flask debugger lets anyone who sees an error page run code on your server.", ["Turn debug off in production, for example with an environment variable."], `${at4(f.path, line)} runs Flask with debug=True. Please only enable debug when an environment variable like FLASK_DEBUG is set, and never in production.`);
+          push("medium", "Flask debug mode is on", "The Flask debugger lets anyone who sees an error page run code on your server.", ["Turn debug off in production, for example with an environment variable."], `${at5(f.path, line)} runs Flask with debug=True. Please only enable debug when an environment variable like FLASK_DEBUG is set, and never in production.`);
         }
         if (/rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*[=:]\s*["']?0|verify\s*=\s*False\b|InsecureSkipVerify\s*:\s*true/.test(text) && !devFile) {
-          push("medium", "HTTPS certificate checks turned off", "Your server will trust anyone pretending to be the service it\u2019s talking to, so traffic (including keys) can be read or changed.", ["Remove the setting. If a certificate error made you add it, fix the certificate or add the right CA instead."], `${at4(f.path, line)} turns off HTTPS certificate verification. Please remove that and, if there was a certificate error, fix it properly (for example by providing the right CA certificate).`);
+          push("medium", "HTTPS certificate checks turned off", "Your server will trust anyone pretending to be the service it\u2019s talking to, so traffic (including keys) can be read or changed.", ["Remove the setting. If a certificate error made you add it, fix the certificate or add the right CA instead."], `${at5(f.path, line)} turns off HTTPS certificate verification. Please remove that and, if there was a certificate error, fix it properly (for example by providing the right CA certificate).`);
         }
         if (/productionBrowserSourceMaps\s*:\s*true/.test(text)) {
-          push("low", "Source maps are public", "Anyone can read your original, unminified frontend code. Not dangerous by itself, but it makes other problems easier to find.", ["Turn off productionBrowserSourceMaps unless you need it."], `${at4(f.path, line)} publishes source maps in production. Please turn that off unless we need it for error tracking (in that case, upload them to the error tracker instead).`);
+          push("low", "Source maps are public", "Anyone can read your original, unminified frontend code. Not dangerous by itself, but it makes other problems easier to find.", ["Turn off productionBrowserSourceMaps unless you need it."], `${at5(f.path, line)} publishes source maps in production. Please turn that off unless we need it for error tracking (in that case, upload them to the error tracker instead).`);
         }
       });
       const wildcard = firstLine3(f, /Access-Control-Allow-Origin["']?\s*[,:]\s*["']\*["']|origin\s*:\s*(["']\*["']|true)\b/);
@@ -3446,7 +3549,7 @@ var config = {
           title: "Any website can make logged-in requests to your API",
           what: "CORS is set to allow every origin with credentials. A malicious site can make requests as your logged-in users and read the answers.",
           fix: ["Replace the wildcard with a list of your own domains."],
-          prompt: `${at4(f.path, wildcard)} allows CORS from any origin together with credentials. Please restrict the allowed origins to our own domains (read them from an environment variable, with localhost allowed in development).`,
+          prompt: `${at5(f.path, wildcard)} allows CORS from any origin together with credentials. Please restrict the allowed origins to our own domains (read them from an environment variable, with localhost allowed in development).`,
           path: f.path,
           line: wildcard,
           excerpt: f.lines[wildcard - 1]?.trim()
@@ -3517,7 +3620,7 @@ var dataFiles = {
     return out;
   }
 };
-var CHECKS = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, config, dataFiles];
+var CHECKS = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, config, dataFiles];
 
 // src/core/ship/confidence.ts
 var BY_CHECK = {
@@ -4422,7 +4525,7 @@ function money2(n) {
 var JS3 = /\.(m?[jt]sx?|c[jt]s)$/;
 var UI = /\.([jt]sx|vue|svelte|astro)$/;
 var lineAt4 = (text, index) => text.slice(0, index).split("\n").length;
-var at5 = (path, line) => line ? `${path} (line ${line})` : path;
+var at6 = (path, line) => line ? `${path} (line ${line})` : path;
 var firstLine4 = (f, re) => {
   const i = f.lines.findIndex((l) => re.test(l));
   return i < 0 ? void 0 : i + 1;
@@ -4442,7 +4545,7 @@ function idempotency(f, out) {
         title: `A retry can create two ${what === "refunds" ? "refunds" : what === "subscriptions" ? "subscriptions" : "charges"}`,
         what: `This calls Stripe's ${what}.create without an idempotency key. If the request is sent twice (a double tap, a phone that retries on a bad connection, your own retry code), Stripe does it twice.`,
         fix: ["Pass an idempotency key as the second argument: { idempotencyKey: orderId } (or another id that is the same for the same purchase).", "Use the order or cart id, not a random value made on each request."],
-        prompt: `In ${at5(f.path, line)} the Stripe ${what}.create call has no idempotency key, so a repeated request makes a second one. Add { idempotencyKey } as the second argument, built from an id that stays the same for the same purchase (the order id, or the cart id plus the user id). Don't use a new random value per request.`,
+        prompt: `In ${at6(f.path, line)} the Stripe ${what}.create call has no idempotency key, so a repeated request makes a second one. Add { idempotencyKey } as the second argument, built from an id that stays the same for the same purchase (the order id, or the cart id plus the user id). Don't use a new random value per request.`,
         confidence: "sure"
       })
     );
@@ -4459,7 +4562,7 @@ function doubleTap(f, out) {
       title: "The pay button can be tapped twice",
       what: "Nothing turns this button off while the request is running. On a slow connection people tap again, and each tap starts another checkout or order.",
       fix: ['Keep a "loading" state: set it when the request starts, and disable the button (disabled={loading}) until it finishes.', 'Show that it is working ("Opening checkout\u2026").', "On the server, make the same order only once (an idempotency key, or a unique order id)."],
-      prompt: `In ${at5(f.path, line)} the button that starts a payment or order stays clickable while its request runs, so a double tap sends it twice. Add a loading state that disables the button and shows progress until the request finishes (and re-enables it if it fails), and make the server side idempotent so a repeated request doesn't create a second order or charge.`
+      prompt: `In ${at6(f.path, line)} the button that starts a payment or order stays clickable while its request runs, so a double tap sends it twice. Add a loading state that disables the button and shows progress until the request finishes (and re-enables it if it fails), and make the server side idempotent so a repeated request doesn't create a second order or charge.`
     })
   );
 }
@@ -4476,7 +4579,7 @@ function webhookTwice(f, out) {
       title: "A repeated webhook adds things twice",
       what: `Stripe sends a webhook again when your server is slow to answer or answers with an error, and sometimes just twice. This handler adds credits or rows every time it runs, with nothing that remembers it already handled ${ev[1]}, so customers can get double credits or double orders.`,
       fix: ["Save event.id in a table with a unique constraint, and stop if it\u2019s already there.", "Or make the change idempotent: set the plan or upsert on the session id instead of adding to a number."],
-      prompt: `${at5(f.path, line)} handles the Stripe event ${ev[1]} by adding credits or inserting rows, but it doesn't check whether it already handled this event, and Stripe can deliver the same event more than once. Record each event.id in a table with a unique constraint (skip the event if the insert conflicts), or make the change idempotent (an upsert keyed on the checkout session id). Return 200 quickly after that.`
+      prompt: `${at6(f.path, line)} handles the Stripe event ${ev[1]} by adding credits or inserting rows, but it doesn't check whether it already handled this event, and Stripe can deliver the same event more than once. Record each event.id in a table with a unique constraint (skip the event if the insert conflicts), or make the change idempotent (an upsert keyed on the checkout session id). Return 200 quickly after that.`
     })
   );
 }
@@ -4489,7 +4592,7 @@ function timeLimit(f, out) {
       title: "A slow AI answer can hit the time limit",
       what: "This route waits for the whole AI answer before it replies. Big models can take 20 to 60 seconds on long answers, and serverless hosts stop a request after a time limit that depends on your host and plan. The user sees nothing until then, and on a phone that goes to sleep the answer is lost.",
       fix: ["Stream the answer (stream: true, or streamText in the AI SDK), so words show up right away.", "Or set the route\u2019s time limit on purpose (export const maxDuration = 60 in Next.js) and show progress in the page.", "Set max_tokens so one answer can\u2019t run on forever."],
-      prompt: `${at5(f.path, line)} waits for the full AI response before replying, which can be slow enough to hit the hosting time limit and leaves users staring at nothing. Change it to stream the response to the browser (for example stream: true with the OpenAI SDK, or streamText with the Vercel AI SDK), update the page to show text as it arrives, set max_tokens, and set the route's maxDuration explicitly.`,
+      prompt: `${at6(f.path, line)} waits for the full AI response before replying, which can be slow enough to hit the hosting time limit and leaves users staring at nothing. Change it to stream the response to the browser (for example stream: true with the OpenAI SDK, or streamText with the Vercel AI SDK), update the page to show text as it arrives, set max_tokens, and set the route's maxDuration explicitly.`,
       confidence: "maybe"
     })
   );
@@ -4504,7 +4607,7 @@ function noTimeout(f, out) {
       title: "Waits forever if another service is slow",
       what: "This route calls another service with no timeout. If that service hangs, your route hangs too, until the host gives up, and every user who hits it waits with it.",
       fix: ["Add a timeout: fetch(url, { signal: AbortSignal.timeout(10_000) }).", "Catch the timeout and return a clear error, so the page can say \u201Ctry again\u201D."],
-      prompt: `${at5(f.path, line)} calls an external service with no timeout. Add a timeout to the request (for fetch: { signal: AbortSignal.timeout(10000) }), catch the timeout error and return a clear error response, and make sure the page shows a friendly "try again" message.`
+      prompt: `${at6(f.path, line)} calls an external service with no timeout. Add a timeout to the request (for fetch: { signal: AbortSignal.timeout(10000) }), catch the timeout error and return a clear error response, and make sure the page shows a friendly "try again" message.`
     })
   );
 }
@@ -4520,7 +4623,7 @@ function noErrors(f, out) {
       title: "A bad connection breaks this page",
       what: "This page asks the server for something but never checks if it worked. On a train, in a lift or with weak signal the request fails, and the page spins forever, shows nothing, or crashes, with no message and no way to try again.",
       fix: ["Wrap the request in try/catch and check res.ok.", "Show an error with a \u201CTry again\u201D button, and keep what the user typed.", "Or use a data library (React Query, SWR) that handles errors and retries."],
-      prompt: `In ${at5(f.path, line)} a fetch has no error handling: it doesn't check res.ok and doesn't catch network errors. Add a try/catch, check res.ok, show a clear error message with a "Try again" button, keep the user's input when it fails, and turn off any loading state in a finally block.`
+      prompt: `In ${at6(f.path, line)} a fetch has no error handling: it doesn't check res.ok and doesn't catch network errors. Add a try/catch, check res.ok, show a clear error message with a "Try again" button, keep the user's input when it fails, and turn off any loading state in a finally block.`
     })
   );
 }
@@ -4536,7 +4639,7 @@ function effectRace(f, out) {
         title: "An old answer can replace a newer one",
         what: "This effect loads data when something changes, but doesn\u2019t cancel the previous request. On a slow network, if the user switches quickly, the older answer can arrive last and the page shows the wrong data.",
         fix: ["Use an AbortController and abort it in the cleanup function.", "Or keep an \u201Cignore\u201D flag that the cleanup sets, and skip setState when it is set.", "Or use React Query / SWR, which handle this."],
-        prompt: `In ${at5(f.path, line)} a useEffect fetches data when its dependencies change but doesn't cancel the previous request, so on a slow network responses can arrive out of order. Add an AbortController (pass its signal to the request and abort it in the cleanup), or an ignore flag set in the cleanup that skips the state update.`
+        prompt: `In ${at6(f.path, line)} a useEffect fetches data when its dependencies change but doesn't cancel the previous request, so on a slow network responses can arrive out of order. Add an AbortController (pass its signal to the request and abort it in the cleanup), or an ignore flag set in the cleanup that skips the state update.`
       })
     );
     return;
@@ -4557,7 +4660,7 @@ function floating(f, out) {
         title: "This work may silently not happen",
         what: "This line starts a database write, email or request but doesn\u2019t wait for it. On serverless hosts (Vercel, Netlify, Cloudflare) the function can be stopped as soon as the response is sent, so sometimes the write or email just never happens, and nothing shows an error.",
         fix: ["Put await in front of it.", "If it must run after the response, use your host\u2019s after() or waitUntil()."],
-        prompt: `${at5(f.path, line)} starts a write, email or request without awaiting it inside a serverless handler, so it can be cut off when the response is sent. Await it (and handle its error), or use the platform's after()/waitUntil() if it must run after the response.`,
+        prompt: `${at6(f.path, line)} starts a write, email or request without awaiting it inside a serverless handler, so it can be cut off when the response is sent. Await it (and handle its error), or use the platform's after()/waitUntil() if it must run after the response.`,
         confidence: "likely"
       })
     );
@@ -4688,7 +4791,7 @@ function reviewerRequest(plan) {
 }
 
 // src/node/action.ts
-var VERSION = true ? "1.13.0" : "0.0.0-dev";
+var VERSION = true ? "1.14.0" : "0.0.0-dev";
 var MARKER = "<!-- reviewmap-action -->";
 var input = (name2, fallback = "") => (process.env[`INPUT_${name2.toUpperCase().replace(/ /g, "_")}`] ?? "").trim() || fallback;
 var bool = (name2, fallback) => {

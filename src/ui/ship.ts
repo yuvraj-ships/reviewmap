@@ -2,6 +2,7 @@
 import { CONFIDENCE_LABEL, CONFIDENCE_TEXT, SEVERITY_ORDER, SHIP_LABEL, allFixesPrompt, badgeMarkdown, confidenceOf, findingKey, fixFindings, shareText, unifiedDiff, type AllowedFinding, type Project, type ShipFinding, type ShipReport, type ShipSeverity } from '../core/ship/index.js';
 import { SITE } from '../core/summary.js';
 import { checkResilience, type ResilienceReport } from '../core/ship/resilience.js';
+import { checkReadiness, readyPrompt, readyVerdict, type ReadyReport } from '../core/ship/ready.js';
 import { callMonthly, findAiCalls, money, PRICES_CHECKED, type BillCall } from '../core/ship/bill.js';
 import { encodeShared, SHARE_PREFIX, toShared, type SharedShip } from '../core/share.js';
 import { h } from './dom.js';
@@ -30,6 +31,8 @@ const ABOUT: [string, string][] = [
   ['Supabase, Next.js, Stripe', 'Views that skip Row Level Security, roles in user_metadata, an old Next.js whose middleware can be skipped, plans unlocked by the success page.'],
   ['Risky settings', 'Debug mode on, HTTPS checks off, CORS open to every site.'],
   ['Data in the wrong place', 'Database files, dumps and private keys in the repo or in a public folder.'],
+  ['Python apps', 'Django, Flask and FastAPI: hard-coded secret keys, open CORS, views left on AllowAny, and user input passed to eval, pickle, the shell or a template.'],
+  ['Ready to launch?', 'A real page title, a link preview image, a privacy policy, a 404 page, error tracking and the rest of what people notice in the first minute.'],
 ];
 
 type How = 'code' | 'live' | 'hand';
@@ -230,6 +233,44 @@ function breakSection(rz: ResilienceReport, deps: ShipReportDeps) {
   );
 }
 
+/** "Ready to launch?": title, link preview, privacy policy and the rest. Doesn't change the score. */
+function readySection(rd: ReadyReport, deps: ShipReportDeps) {
+  const shown = rd.items.filter((i) => i.status !== 'skip');
+  const missing = shown.filter((i) => i.status === 'fail');
+  const all = missing.length ? h('button', { className: 'btn small primary', type: 'button' }, `Copy one prompt to add all ${missing.length}`) : null;
+  all?.addEventListener('click', () => void deps.copy(readyPrompt(rd), 'Prompt'));
+  return h(
+    'section',
+    { className: 'break-section ready-section', id: 'ready-to-launch' },
+    h('h2', { className: 'break-title' }, `Ready to launch? `, h('span', { className: `ready-pct ${rd.percent >= 75 ? 'good' : rd.percent >= 50 ? 'warn' : 'bad'}` }, `${rd.percent}%`)),
+    h('p', { className: 'muted' }, `${readyVerdict(rd)} Not security: the things people notice in the first minute. They don’t change the score.`),
+    all,
+    h(
+      'ul',
+      { className: 'ready-list' },
+      [...missing, ...shown.filter((i) => i.status === 'pass')].map((i) => {
+        if (i.status === 'pass') return h('li', { className: 'ready-item done' }, h('span', { className: 'ready-mark' }, '✓'), h('div', {}, h('strong', {}, i.title), h('span', { className: 'muted small' }, i.found)));
+        const copy = h('button', { className: 'btn small', type: 'button' }, 'Copy prompt');
+        copy.addEventListener('click', () => void deps.copy(i.prompt, 'Prompt'));
+        return h(
+          'li',
+          { className: 'ready-item' },
+          h('span', { className: 'ready-mark' }, '✗'),
+          h(
+            'details',
+            {},
+            h('summary', {}, h('strong', {}, i.title), h('span', { className: 'muted small' }, i.found)),
+            h('p', { className: 'small' }, i.why),
+            h('p', { className: 'small' }, h('b', {}, 'Fix: '), i.fix),
+            copy,
+          ),
+        );
+      }),
+    ),
+    h('p', { className: 'fine' }, 'In a terminal: ', h('code', {}, 'npx reviewmap ready')),
+  );
+}
+
 /** The rough AI bill, with traffic you can change. */
 function billCard(calls: BillCall[]) {
   const users = h('input', { type: 'number', min: '0', step: '10', value: '100', className: 'bill-in', 'aria-label': 'Users a day' }) as HTMLInputElement;
@@ -273,6 +314,7 @@ function billCard(calls: BillCall[]) {
 export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipReportDeps) {
   const aiCalls = deps.project ? findAiCalls(deps.project) : [];
   const rz = deps.project ? checkResilience(deps.project) : undefined;
+  const rd = deps.project ? checkReadiness(deps.project) : undefined;
   const all = deps.project ? fixFindings(deps.project, r.findings) : undefined;
   const patches = new Map<ShipFinding, { text: string; after: string[] }>();
   if (deps.project && all)
@@ -366,6 +408,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
                 h('h2', {}, 'Nothing to fix.'),
                 h('p', { className: 'muted' }, 'None of the checks found a problem. Have a look at the “check by hand” list, then ship it.'),
               ),
+          rd ? readySection(rd, deps) : null,
           rz ? breakSection(rz, deps) : null,
         ),
         h(
