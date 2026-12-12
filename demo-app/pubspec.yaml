@@ -1,0 +1,7 @@
+name: demo_app
+description: Made-up app for testing the Review Map Action.
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
