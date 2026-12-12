@@ -13,6 +13,7 @@ import { checkRegistries, findingKey, markFine, runShip, unmarkFine, type Projec
 import { vibeApp } from './samples/vibeapp.js';
 import { flutterApp } from './samples/flutterapp.js';
 import { renderSharedShip, renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
+import { anywhereSection, launchHero } from './ui/home.js';
 import { decodeShared, SHARE_PREFIX } from './core/share.js';
 import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
 import { SITE } from './core/summary.js';
@@ -68,6 +69,16 @@ const CATEGORY_LABEL: Record<Category, string> = {
 
 // ---------------------------------------------------------------------------- helpers
 
+/**
+ * Show a report's address. Links that start a check (an example, a sample, a repo, a pull request) are replaced
+ * instead of kept, or the Back button would land on them and run the same check again.
+ */
+function toReport(hash: string) {
+  if (location.hash === hash) return;
+  const starter = /^#\/(?:(?:ship|cheat)\/(?:example|gh\/|pr\/)|sample\/|pr\/)/.test(location.hash);
+  history[starter ? 'replaceState' : 'pushState'](null, '', hash);
+}
+
 function toast(text: string, warn = false) {
   const t = h('div', { className: `toast${warn ? ' warn' : ''}`, role: 'status' }, text);
   document.body.append(t);
@@ -118,8 +129,10 @@ function show(r: Report, text: string, label: string) {
   checked.clear();
   view = 'files';
   selected = r.files.find((f) => f.level !== 'skip')?.file.path ?? r.files[0]!.file.path;
-  if (location.hash !== '#/report') location.hash = '#/report';
-  else renderReport();
+  if (location.hash === '#/report') return renderReport();
+  toReport('#/report');
+  route();
+  scrollTo({ top: 0 });
 }
 
 /** Switch between the whole pull request and only what changed since the last review. */
@@ -258,7 +271,11 @@ function renderMap(host: HTMLElement, r: Report, interactive: boolean) {
 
 // ---------------------------------------------------------------------------- home
 
+/** The example on the home page is a real check of the sample app. It never changes, so it runs once. */
+let exampleReport: ShipReport | undefined;
+
 function renderHome() {
+  document.body.classList.add('home-mode');
   document.title = 'Review Map: check your app before you launch';
   const area = h('textarea', {
     className: 'paste',
@@ -298,13 +315,15 @@ function renderHome() {
   counts.set('size', (counts.get('size') ?? 0) + 1); // big blocks
 
   app.replaceChildren(
+    launchHero(shipDeps, (exampleReport ??= runShip(vibeApp()))),
     h(
       'section',
-      { className: 'home wrap' },
+      { className: 'home home-pr wrap', id: 'pr' },
       h(
         'div',
         { className: 'home-copy' },
-        h('h1', {}, 'Know where to look', h('br'), 'before you read the diff.'),
+        h('p', { className: 'label' }, 'For pull requests'),
+        h('h2', {}, 'Know where to look', h('br'), 'before you read the diff.'),
         h(
           'p',
           { className: 'lede' },
@@ -315,15 +334,8 @@ function renderHome() {
         h('p', { className: 'fine' }, 'Runs in your browser. No AI and no account. Your code is not uploaded; PR links are downloaded straight from GitHub to this page.'),
         h(
           'a',
-          { className: 'ship-callout', href: '#/ship' },
-          h('span', { className: 'label' }, 'New · Launch check'),
-          h('span', { className: 'ship-callout-title' }, 'Is your app safe to put online?'),
-          h('span', { className: 'muted small' }, 'Drop your project folder and find leaked keys, open databases and unprotected routes, with a prompt to fix each one.'),
-        ),
-        h(
-          'a',
           { className: 'ship-callout', href: '#/cheat' },
-          h('span', { className: 'label' }, 'New · For coding agents'),
+          h('span', { className: 'label' }, 'For coding agents'),
           h('span', { className: 'ship-callout-title' }, 'Did the AI cheat?'),
           h('span', { className: 'muted small' }, 'Catch skipped tests, weakened checks and silenced errors in what your agent changed, and put a seatbelt on it.'),
         ),
@@ -342,10 +354,11 @@ function renderHome() {
         h('div', { className: 'samples' }, samples),
       ),
     ),
+    anywhereSection(copy),
     h(
       'section',
       { className: 'how wrap', id: 'how' },
-      h('h2', {}, `${RULES.length + 3} checks, all of them readable.`),
+      h('h2', {}, `${RULES.length + 3} checks for pull requests, all of them readable.`),
       h(
         'p',
         { className: 'muted' },
@@ -368,6 +381,8 @@ function renderHome() {
     ),
   );
   requestAnimationFrame(() => renderMap(previewMap, preview, false));
+  // "#pr" and friends, also when coming from another page, where that section wasn't there yet.
+  if (/^#\w+$/.test(location.hash)) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
 
 // ---------------------------------------------------------------------------- report
@@ -677,6 +692,8 @@ function shipBusy(text: string) {
 }
 
 async function checkProject(loading: Promise<Project>, shareUrl?: string) {
+  document.body.classList.remove('home-mode');
+  document.body.classList.add('ship-mode');
   shipBusy('Reading your project…');
   try {
     const project = await loading;
@@ -690,7 +707,7 @@ async function checkProject(loading: Promise<Project>, shareUrl?: string) {
     shipOriginal = [...shipReport.findings];
     const marked = loadFine(shipReport);
     if (marked.length) markFine(shipReport, marked.map((key) => ({ key, reason: FINE_REASON })));
-    if (location.hash !== '#/ship/report') history.pushState(null, '', '#/ship/report');
+    toReport('#/ship/report');
     renderShip();
     scrollTo({ top: 0 });
   } catch (err) {
@@ -758,7 +775,7 @@ function checkCheat(diffText: string, label: string, shareUrl?: string) {
   cheatReport = detectCheats(diffText);
   cheatLabel = label;
   cheatShareUrl = shareUrl;
-  if (location.hash !== '#/cheat/report') history.pushState(null, '', '#/cheat/report');
+  toReport('#/cheat/report');
   renderCheat();
   scrollTo({ top: 0 });
 }
@@ -787,6 +804,7 @@ async function cheatPR(owner: string, repo: string, num: string) {
 
 function route() {
   const hash = location.hash;
+  document.body.classList.remove('home-mode');
   document.body.classList.toggle('ship-mode', hash.startsWith('#/ship') || hash.startsWith(SHARE_PREFIX));
   document.body.classList.toggle('cheat-mode', hash.startsWith('#/cheat'));
   if (hash.startsWith('#/cheat')) {
@@ -849,7 +867,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'c') void copy(checklistMarkdown(report), 'Checklist');
 });
 
-// Drop a .diff anywhere.
+// Drop a .diff anywhere. On the home page, anything else is a project for the launch check.
 addEventListener('dragover', (e) => {
   e.preventDefault();
   document.body.classList.add('dragging');
@@ -860,7 +878,9 @@ addEventListener('dragleave', (e) => {
 addEventListener('drop', (e) => {
   e.preventDefault();
   document.body.classList.remove('dragging');
-  if (location.hash.startsWith('#/ship')) {
+  const home = document.body.classList.contains('home-mode');
+  const one = e.dataTransfer?.files.length === 1 ? e.dataTransfer.files[0] : undefined;
+  if (location.hash.startsWith('#/ship') || (home && !(one && /\.(diff|patch|txt)$/i.test(one.name)))) {
     // Entries must be taken synchronously, inside the drop event.
     const roots = [...(e.dataTransfer?.items ?? [])].map((i) => i.webkitGetAsEntry()).filter((x): x is FileSystemEntry => !!x);
     if (roots.length) void checkProject(fromEntries(roots, shipBusy));

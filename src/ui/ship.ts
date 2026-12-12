@@ -16,7 +16,7 @@ export interface ShipDeps {
 }
 
 const sevClass: Record<ShipSeverity, string> = { critical: 'lvl-critical', high: 'lvl-high', medium: 'lvl-medium', low: 'lvl-low' };
-const chip = (s: ShipSeverity) => h('span', { className: `lvl ${sevClass[s]}` }, SHIP_LABEL[s]);
+export const chip = (s: ShipSeverity) => h('span', { className: `lvl ${sevClass[s]}` }, SHIP_LABEL[s]);
 
 const ABOUT: [string, string][] = [
   ['Leaked keys', 'OpenAI, Anthropic, Stripe, Supabase, AWS and 15 more, in code or in public env vars like NEXT_PUBLIC_ and VITE_.'],
@@ -59,8 +59,8 @@ const TRIES: [string, string, How, string][] = [
   ['They read your database with the public key.', 'Your Supabase or Firebase key is public by design. The rules are all that stand between it and your data.', 'code', 'Tables without Row Level Security, views and functions that skip it, policies that let anyone write, Firebase rules in test mode, service keys in the wrong place.'],
 ];
 
-export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) {
-  document.title = 'Is your app safe to launch? · Review Map';
+/** Choose a folder, paste a repo link or copy the command. Used on the home page and the launch check page. */
+export function launchPicker(deps: ShipDeps, busy?: string): HTMLElement[] {
   const input = h('input', { type: 'file', hidden: true, multiple: true });
   input.webkitdirectory = true;
   input.addEventListener('change', () => input.files?.length && deps.onFolder(input.files));
@@ -80,6 +80,28 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
   const appExample = h('button', { className: 'link', type: 'button' }, 'a Flutter app');
   appExample.addEventListener('click', deps.onAppExample);
 
+  return [
+    h(
+      'div',
+      { className: `drop-zone${busy ? ' busy' : ''}`, 'aria-busy': busy ? 'true' : 'false' },
+      busy
+        ? h('div', { className: 'drop-busy' }, h('span', { className: 'spinner', 'aria-hidden': 'true' }), h('p', {}, busy))
+        : h(
+            'div',
+            { className: 'drop-inner' },
+            h('p', { className: 'drop-title' }, 'Drop your project folder here'),
+            h('p', { className: 'muted small' }, 'node_modules, builds and images are skipped. Nothing is uploaded.'),
+            h('div', { className: 'drop-actions' }, pick, input),
+          ),
+    ),
+    h('div', { className: 'url-row' }, h('span', { className: 'muted small' }, 'Public GitHub repo'), url, go),
+    h('div', { className: 'ship-alt' }, h('span', { className: 'muted small' }, 'In a terminal:'), cmdBtn, h('span', { className: 'muted small' }, 'or ', example, ' for a web app or ', appExample, '.')),
+    h('p', { className: 'fine' }, 'Everything runs in this tab. Your files never leave your computer; a GitHub link downloads the public repo straight from GitHub to this page. Package names (and nothing else) are looked up on npm and PyPI. No AI, no account.'),
+  ];
+}
+
+export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) {
+  document.title = 'Is your app safe to launch? · Review Map';
   app.replaceChildren(
     h(
       'section',
@@ -95,22 +117,7 @@ export function renderShipHome(app: HTMLElement, deps: ShipDeps, busy?: string) 
           'Built it with Lovable, Bolt, Cursor, Claude or by hand? A website, an API or a phone app (Flutter, React Native, Android, iOS)? Drop the project folder. In a few seconds you’ll see leaked keys, open databases and unprotected routes, explained in plain words, with a ready-made fix or a prompt that tells your AI exactly how to fix each one.',
         ),
       ),
-      h(
-        'div',
-        { className: `drop-zone${busy ? ' busy' : ''}`, 'aria-busy': busy ? 'true' : 'false' },
-        busy
-          ? h('div', { className: 'drop-busy' }, h('span', { className: 'spinner', 'aria-hidden': 'true' }), h('p', {}, busy))
-          : h(
-              'div',
-              { className: 'drop-inner' },
-              h('p', { className: 'drop-title' }, 'Drop your project folder here'),
-              h('p', { className: 'muted small' }, 'node_modules, builds and images are skipped. Nothing is uploaded.'),
-              h('div', { className: 'drop-actions' }, pick, input),
-            ),
-      ),
-      h('div', { className: 'url-row' }, h('span', { className: 'muted small' }, 'Public GitHub repo'), url, go),
-      h('div', { className: 'ship-alt' }, h('span', { className: 'muted small' }, 'In a terminal:'), cmdBtn, h('span', { className: 'muted small' }, 'or ', example, ' for a web app or ', appExample, '.')),
-      h('p', { className: 'fine' }, 'Everything runs in this tab. Your files never leave your computer; a GitHub link downloads the public repo straight from GitHub to this page. Package names (and nothing else) are looked up on npm and PyPI. No AI, no account.'),
+      ...launchPicker(deps, busy),
     ),
     h(
       'section',

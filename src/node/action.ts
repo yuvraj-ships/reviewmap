@@ -194,6 +194,7 @@ async function run(): Promise<void> {
   const body = sincePart + cheatPart + scopePart + formatMarkdown(r, {
     marker: MARKER,
     blobBase,
+    problems: checks && [...checks.launch, ...checks.breaks],
     mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : undefined,
   }) + (teamPart ? '\n' + teamPart : '') + checksPart + splitPart + describePart;
 

@@ -1132,13 +1132,21 @@ function atLeast(r, level) {
 // src/node/format.ts
 var plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 var where = (f) => f.line ? `${f.lineType === "del" ? "removed line " : "L"}${f.line}` : "";
+function raise(r, problems) {
+  const worse = (a2, b) => LEVEL_RANK[b] > LEVEL_RANK[a2] ? b : a2;
+  const files = r.files.map((f) => ({ ...f, level: problems.filter((p) => p.path === f.file.path).reduce((l, p) => worse(l, p.severity), f.level) }));
+  files.sort((a2, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a2.level]);
+  return { ...r, files, level: files.reduce((l, f) => worse(l, f.level), r.level) };
+}
 var esc = (s) => s.replace(/\|/g, "\\|").replace(/</g, "&lt;");
 function fileLink(path, line, o2) {
   if (!o2.blobBase) return `\`${path}\``;
   const url = o2.blobBase + path.split("/").map(encodeURIComponent).join("/") + (line ? `#L${line}` : "");
   return `[\`${path}\`](${url})`;
 }
-function formatMarkdown(r, o2 = {}) {
+function formatMarkdown(report, o2 = {}) {
+  const problems = o2.problems ?? [];
+  const r = problems.length ? raise(report, problems) : report;
   const out = [];
   if (o2.marker) out.push(o2.marker);
   const skipped = r.files.filter((f) => f.level === "skip");
@@ -1166,8 +1174,9 @@ function formatMarkdown(r, o2 = {}) {
   } else if (order.length) {
     out.push("| Level | File | What stands out |", "| --- | --- | --- |");
     for (const f of order.slice(0, 15)) {
-      const firstLine5 = f.findings.find((x) => x.line && x.lineType !== "del")?.line;
-      const titles = [...new Set(f.findings.map((x) => x.title))];
+      const own = problems.filter((p) => p.path === f.file.path).sort((a2, b) => LEVEL_RANK[b.severity] - LEVEL_RANK[a2.severity]);
+      const firstLine5 = (own.find((p) => p.line) ?? f.findings.find((x) => x.line && x.lineType !== "del"))?.line;
+      const titles = [...new Set([...own, ...f.findings].map((x) => x.title))];
       const why = titles.length ? esc(titles.slice(0, 3).join("; ")) + (titles.length > 3 ? ` +${titles.length - 3} more` : "") : "Nothing flagged";
       out.push(`| ${LEVEL_LABEL[f.level]} | ${fileLink(f.file.path, firstLine5, o2)} | ${why} |`);
     }
@@ -5218,6 +5227,7 @@ ${describeChanges(r, { credit: false })}
   const body = sincePart + cheatPart + scopePart + formatMarkdown(r, {
     marker: MARKER,
     blobBase,
+    problems: checks && [...checks.launch, ...checks.breaks],
     mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name2}/${pr.number}` : void 0
   }) + (teamPart ? "\n" + teamPart : "") + checksPart + splitPart + describePart;
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, "") + "\n");

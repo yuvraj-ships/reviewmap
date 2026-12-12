@@ -1,5 +1,5 @@
 import type { Finding, FileReport, Level, Report } from '../core/types.js';
-import { checklistMarkdown } from '../core/analyze.js';
+import { LEVEL_RANK, checklistMarkdown } from '../core/analyze.js';
 import { RULES, SEVERITY_LABEL } from '../core/rules.js';
 import { LEVEL_LABEL, SITE, minutesText, noiseText, reviewOrder, verdict } from '../core/summary.js';
 
@@ -77,6 +77,23 @@ export interface MarkdownOptions {
   detail?: boolean;
   /** Hidden marker so a bot can find and update its own comment. */
   marker?: string;
+  /** Problems other checks found (launch check, "will it break?"), shown next to their file. */
+  problems?: FileProblem[];
+}
+
+export interface FileProblem {
+  path?: string;
+  line?: number;
+  title: string;
+  severity: Exclude<Level, 'skip'>;
+}
+
+/** For display only: a file with a high problem shouldn't say "Glance" or "safe to skip". */
+function raise(r: Report, problems: FileProblem[]): Report {
+  const worse = (a: Level, b: Level) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a);
+  const files = r.files.map((f) => ({ ...f, level: problems.filter((p) => p.path === f.file.path).reduce<Level>((l, p) => worse(l, p.severity), f.level) }));
+  files.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level]); // Stable: the order inside a level stays.
+  return { ...r, files, level: files.reduce<Level>((l, f) => worse(l, f.level), r.level) };
 }
 
 const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/</g, '&lt;');
@@ -87,7 +104,9 @@ function fileLink(path: string, line: number | undefined, o: MarkdownOptions): s
   return `[\`${path}\`](${url})`;
 }
 
-export function formatMarkdown(r: Report, o: MarkdownOptions = {}): string {
+export function formatMarkdown(report: Report, o: MarkdownOptions = {}): string {
+  const problems = o.problems ?? [];
+  const r = problems.length ? raise(report, problems) : report;
   const out: string[] = [];
   if (o.marker) out.push(o.marker);
   const skipped = r.files.filter((f) => f.level === 'skip');
@@ -118,8 +137,9 @@ export function formatMarkdown(r: Report, o: MarkdownOptions = {}): string {
   } else if (order.length) {
     out.push('| Level | File | What stands out |', '| --- | --- | --- |');
     for (const f of order.slice(0, 15)) {
-      const firstLine = f.findings.find((x) => x.line && x.lineType !== 'del')?.line;
-      const titles = [...new Set(f.findings.map((x) => x.title))];
+      const own = problems.filter((p) => p.path === f.file.path).sort((a, b) => LEVEL_RANK[b.severity] - LEVEL_RANK[a.severity]);
+      const firstLine = (own.find((p) => p.line) ?? f.findings.find((x) => x.line && x.lineType !== 'del'))?.line;
+      const titles = [...new Set([...own, ...f.findings].map((x) => x.title))];
       const why = titles.length ? esc(titles.slice(0, 3).join('; ')) + (titles.length > 3 ? ` +${titles.length - 3} more` : '') : 'Nothing flagged';
       out.push(`| ${LEVEL_LABEL[f.level]} | ${fileLink(f.file.path, firstLine, o)} | ${why} |`);
     }

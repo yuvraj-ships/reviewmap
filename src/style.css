@@ -123,6 +123,15 @@ textarea {
   color: var(--muted);
   text-decoration: none;
 }
+@media (max-width: 600px) {
+  .nav a {
+    white-space: nowrap;
+  }
+  .nav .repo-link,
+  .nav a.nav-ship::before {
+    display: none;
+  }
+}
 .nav a:hover {
   color: var(--text);
 }
@@ -343,6 +352,90 @@ textarea {
 .sample-blurb {
   font-size: 0.84rem;
   color: var(--muted);
+}
+
+.home-pr {
+  border-top: 1px solid var(--line);
+  padding-top: 56px;
+  scroll-margin-top: 20px;
+}
+.home-pr h2 {
+  margin-top: 12px;
+  font-size: clamp(1.9rem, 3.6vw, 2.8rem);
+}
+.home-pr .paste {
+  min-height: 150px;
+}
+.report-card {
+  display: grid;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--panel);
+  text-decoration: none;
+  overflow: hidden;
+}
+.report-card:hover {
+  border-color: var(--accent);
+}
+.report-card > span {
+  padding: 13px 18px;
+}
+.report-card > span + span {
+  border-top: 1px solid var(--line);
+}
+.report-score {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.report-n {
+  font-weight: 700;
+  font-size: 3.2rem;
+  line-height: 1;
+  font-stretch: 85%;
+  color: var(--critical);
+}
+.report-counts {
+  margin-left: auto;
+}
+.report-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.report-row .lvl {
+  justify-self: start;
+  margin-top: 2px;
+}
+.report-title {
+  display: block;
+  font-weight: 600;
+}
+.report-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.report-more {
+  background: var(--panel-2);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+@media (min-width: 601px) {
+  .examples.anywhere {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.anywhere .cmd {
+  margin: 6px 0 2px;
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.anywhere .btn {
+  text-decoration: none;
+  margin: 6px 0 2px;
 }
 
 .how {
@@ -1022,9 +1115,12 @@ body.dragging .drop-hint {
 
 /* --------------------------------------------------------------- launch check */
 .hint-ship,
+.hint-home,
+body.home-mode .hint-diff,
 body.ship-mode .hint-diff {
   display: none;
 }
+body.home-mode .hint-home,
 body.ship-mode .hint-ship {
   display: inline;
 }
@@ -1088,6 +1184,7 @@ body.ship-mode .hint-ship {
   transition: border-color 0.15s;
 }
 body.dragging.ship-mode .drop-zone,
+body.dragging.home-mode .drop-zone,
 .drop-zone:hover {
   border-color: var(--accent);
 }

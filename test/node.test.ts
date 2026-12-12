@@ -38,6 +38,21 @@ describe('formats', () => {
     expect(md).toContain('<summary>Review checklist');
     expect(md).toContain('[Open the full map](https://x/#/pr/o/r/1)');
   });
+  it('never says "Nothing flagged" next to a file another check has a problem with', () => {
+    const quiet = tidy.files.find((f) => f.level === 'low' && !f.findings.length)!.file.path;
+    const skipped = tidy.files.find((f) => f.level === 'skip')!.file.path;
+    const row = (md: string, path: string) => md.split('\n').find((l) => l.startsWith('|') && l.includes(`\`${path}\``));
+    const before = structuredClone(tidy);
+    expect(row(formatMarkdown(tidy), quiet)).toMatch(/^\| Glance .*Nothing flagged/);
+
+    const md = formatMarkdown(tidy, { blobBase: 'https://x/', problems: [{ path: quiet, line: 5, title: 'Small thing', severity: 'low' }, { path: quiet, line: 7, title: 'Can be debugged | by anyone', severity: 'high' }, { path: skipped, title: 'Bad file', severity: 'medium' }] });
+    expect(row(md, quiet)).toMatch(/^\| Careful .*#L7\) \| Can be debugged \\\| by anyone; Small thing \|$/);
+    expect(row(md, skipped)).toMatch(/^\| Look .*Bad file/);
+    expect(md).toContain('1 file needs a careful look.');
+    expect(md.indexOf(quiet)).toBeLessThan(md.indexOf(skipped));
+    // Only the comment changes. fail-on and the outputs still use the report itself.
+    expect(tidy).toEqual(before);
+  });
   it('writes detailed Markdown for agents', () => {
     const md = formatMarkdown(refund, { detail: true });
     expect(md).toContain('Check:');
