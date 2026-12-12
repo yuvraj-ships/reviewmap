@@ -17,6 +17,7 @@ import { describeChanges } from '../core/describe.js';
 import { planSplit } from '../core/split.js';
 import { checkScope } from '../core/scope.js';
 import { formatScopeMarkdown, formatSplitMarkdown } from './extras.js';
+import { checkedOut } from './checkout.js';
 import { collectProject } from './ship.js';
 import { blockReasons, prChecks, prChecksMarkdown, reviewerRequest, teamMarkdown, teamPlan, type PrChecks } from './prcomment.js';
 
@@ -117,18 +118,6 @@ async function findComment(repo: string, num: number, token: string): Promise<{ 
     if (list.length < 100) break;
   }
   return undefined;
-}
-
-/** Is the workspace checked out at this pull request? (Either its head, or GitHub's merge commit for it.) */
-function checkedOut(dir: string, headSha: string): boolean {
-  const rev = (r: string) => {
-    try {
-      return execFileSync('git', ['rev-parse', r], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    } catch {
-      return '';
-    }
-  };
-  return rev('HEAD') === headSha || rev('HEAD^2') === headSha;
 }
 
 async function upsertComment(repo: string, num: number, token: string, body: string, existing?: number): Promise<'created' | 'updated'> {

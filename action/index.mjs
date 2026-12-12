@@ -1,5 +1,5 @@
 // src/node/action.ts
-import { execFileSync as execFileSync4 } from "child_process";
+import { execFileSync as execFileSync5 } from "child_process";
 import { appendFileSync, readFileSync as readFileSync4, writeFileSync as writeFileSync4 } from "fs";
 
 // src/core/diff.ts
@@ -4632,6 +4632,23 @@ function formatScopeMarkdown(s) {
   return out.join("\n") + "\n";
 }
 
+// src/node/checkout.ts
+import { execFileSync as execFileSync4 } from "child_process";
+function checkedOut(dir, headSha) {
+  const git = (...args2) => {
+    try {
+      return execFileSync4("git", args2, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return "";
+    }
+  };
+  if (!headSha) return false;
+  if (git("rev-parse", "HEAD") === headSha) return true;
+  const header = git("cat-file", "-p", "HEAD").split(/\r?\n\r?\n/)[0];
+  const parents = [...header.matchAll(/^parent ([0-9a-f]+)$/gm)].map((m) => m[1]);
+  return parents.length > 1 && parents[1] === headSha;
+}
+
 // src/core/ship/bill.ts
 var OPENAI = "https://openai.com/api/pricing";
 var ANTHROPIC = "https://claude.com/pricing#api";
@@ -5111,7 +5128,7 @@ async function getDiff(repo, pr, token) {
   const res = await api(`/repos/${repo}/pulls/${pr.number}`, token, { accept: "application/vnd.github.v3.diff" });
   if (res.ok) return res.text();
   try {
-    return execFileSync4("git", ["diff", "--no-color", "--no-ext-diff", "-M", `${pr.base.sha}...${pr.head.sha}`], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
+    return execFileSync5("git", ["diff", "--no-color", "--no-ext-diff", "-M", `${pr.base.sha}...${pr.head.sha}`], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
   } catch {
     throw new Error(
       res.status === 406 ? "This pull request is too big for the GitHub API to return as one diff. Add actions/checkout with fetch-depth: 0 before this step so Review Map can use git instead." : `Couldn't read the pull request diff (GitHub answered ${res.status}).`
@@ -5128,16 +5145,6 @@ async function findComment(repo, num, token) {
     if (list2.length < 100) break;
   }
   return void 0;
-}
-function checkedOut(dir, headSha) {
-  const rev = (r) => {
-    try {
-      return execFileSync4("git", ["rev-parse", r], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch {
-      return "";
-    }
-  };
-  return rev("HEAD") === headSha || rev("HEAD^2") === headSha;
 }
 async function upsertComment(repo, num, token, body, existing) {
   const res = existing ? await api(`/repos/${repo}/issues/comments/${existing}`, token, { method: "PATCH", body: JSON.stringify({ body }) }) : await api(`/repos/${repo}/issues/${num}/comments`, token, { method: "POST", body: JSON.stringify({ body }) });
