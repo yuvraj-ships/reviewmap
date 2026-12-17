@@ -4363,6 +4363,22 @@ function rescore(r) {
   r.verdict = verdictOf(r.findings);
   return r;
 }
+function badgeParts(r) {
+  const worst2 = SEVERITY_ORDER.find((s) => r.findings.some((f) => f.severity === s));
+  const color = !worst2 || worst2 === "low" ? "brightgreen" : worst2 === "medium" ? "green" : worst2 === "high" ? "orange" : "red";
+  const message = worst2 === "critical" || worst2 === "high" ? `${r.score}/100` : `passed ${r.score}/100`;
+  return { message, color };
+}
+function badgeJson(r) {
+  const { message, color } = badgeParts(r);
+  return JSON.stringify({ schemaVersion: 1, label: "launch check", message, color }, null, 2) + "\n";
+}
+var BADGE_BRANCH = "reviewmap-badge";
+var BADGE_FILE = "badge.json";
+function liveBadgeMarkdown(owner, repo, link = `${SITE}#/ship`) {
+  const raw = `https://raw.githubusercontent.com/${owner}/${repo}/${BADGE_BRANCH}/${BADGE_FILE}`;
+  return `[![Launch check](https://img.shields.io/endpoint?url=${encodeURIComponent(raw)})](${link})`;
+}
 
 // src/node/ship.ts
 function gitList(dir, args2) {
@@ -5484,13 +5500,65 @@ async function upsertComment(repo, num, token, body, existing) {
   if (!res.ok) throw Object.assign(new Error(`posting the comment failed (${res.status})`), { status: res.status });
   return existing ? "updated" : "created";
 }
+async function updateBadge(repo, token, event) {
+  const ws = process.env.GITHUB_WORKSPACE;
+  const sha = process.env.GITHUB_SHA ?? "";
+  if (!ws || !checkedOut(ws, sha)) throw new Error("The live badge needs the code: add actions/checkout before this step.");
+  const branch = (process.env.GITHUB_REF ?? "").replace(/^refs\/heads\//, "");
+  const main = event.repository?.default_branch;
+  if (main && branch !== main) {
+    command("notice", `The live badge only updates from ${main}, so this run on ${branch || "another ref"} left it alone.`);
+    return;
+  }
+  const r = runShip(collectProject(ws));
+  const fail = (what, res) => new Error(
+    res.status === 403 || res.status === 404 ? `Couldn't save the live badge (${what}: ${res.status}). Give the job write access with "permissions: contents: write".` : `Couldn't save the live badge (${what}: ${res.status}).`
+  );
+  const tree = await api(`/repos/${repo}/git/trees`, token, { method: "POST", body: JSON.stringify({ tree: [{ path: BADGE_FILE, mode: "100644", type: "blob", content: badgeJson(r) }] }) });
+  if (!tree.ok) throw fail("tree", tree);
+  const commit = await api(`/repos/${repo}/git/commits`, token, {
+    method: "POST",
+    body: JSON.stringify({ message: `Launch check: ${r.score}/100 (${sha.slice(0, 7)})`, tree: (await tree.json()).sha, parents: [] })
+  });
+  if (!commit.ok) throw fail("commit", commit);
+  const commitSha = (await commit.json()).sha;
+  let ref = await api(`/repos/${repo}/git/refs/heads/${BADGE_BRANCH}`, token, { method: "PATCH", body: JSON.stringify({ sha: commitSha, force: true }) });
+  if (ref.status === 404 || ref.status === 422) ref = await api(`/repos/${repo}/git/refs`, token, { method: "POST", body: JSON.stringify({ ref: `refs/heads/${BADGE_BRANCH}`, sha: commitSha }) });
+  if (!ref.ok) throw fail("branch", ref);
+  const [owner, name2] = repo.split("/");
+  const md = liveBadgeMarkdown(owner, name2);
+  const isPublic = event.repository?.private === false;
+  const summary = [
+    `### Launch check: ${r.score}/100`,
+    "",
+    r.verdict,
+    "",
+    `Saved to the \`${BADGE_BRANCH}\` branch. Put this in your README:`,
+    "",
+    "```markdown",
+    md,
+    "```",
+    ...isPublic ? [] : ["", "_This repository is private, so shields.io can\u2019t read the badge file. The badge only works on public repositories._"]
+  ].join("\n");
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+  process.stdout.write(`Launch check ${r.score}/100, saved to ${BADGE_BRANCH}/${BADGE_FILE}.
+README badge: ${md}
+`);
+  if (!isPublic) command("warning", "This repository is private, so shields.io can\u2019t read the badge file. The live badge only works on public repositories.");
+  setOutput("score", String(r.score));
+  setOutput("launch-findings", String(r.findings.length));
+}
 async function run() {
   const token = input("token");
   const repo = process.env.GITHUB_REPOSITORY ?? "";
   const event = JSON.parse(readFileSync4(process.env.GITHUB_EVENT_PATH ?? "", "utf8"));
   const pr = event.pull_request;
+  if (!pr && bool("badge", false)) {
+    if (!token) throw new Error('No token. The default github.token should work; check the "token" input.');
+    return updateBadge(repo, token, event);
+  }
   if (!pr) {
-    command("warning", "Review Map only runs on pull_request events. Nothing to do here.");
+    command("warning", "Review Map runs on pull_request events (or on pushes to your main branch with badge: true). Nothing to do here.");
     return;
   }
   if (!token) throw new Error('No token. The default github.token should work; check the "token" input.');

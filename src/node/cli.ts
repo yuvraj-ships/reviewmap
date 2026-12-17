@@ -9,7 +9,7 @@ import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
 import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoot, type Changes } from './git.js';
 import { serve } from './mcp.js';
-import { allFixesPrompt, badgeMarkdown, checkRegistries, checkSite, fixFindings, runShip, unifiedDiff, type Fetched, type ShipSeverity } from '../core/ship/index.js';
+import { allFixesPrompt, badgeJson, badgeMarkdown, checkRegistries, checkSite, fixFindings, runShip, unifiedDiff, type Fetched, type ShipSeverity } from '../core/ship/index.js';
 import { estimateBill } from '../core/ship/bill.js';
 import { checkResilience } from '../core/ship/resilience.js';
 import { breakPrompt, formatBreakMarkdown, formatBreakText } from './resilience.js';
@@ -72,7 +72,8 @@ Launch check options (reviewmap ship)
   -f, --format <name>    text (default), markdown, json, sarif (GitHub's Security
                          tab), prompt (one prompt to fix
                          everything with an AI coding tool), patch (the ready-made
-                         fixes, for git apply) or badge (Markdown for your README)
+                         fixes, for git apply), badge (Markdown for your README)
+                         or badge-json (shields.io endpoint JSON for a live badge)
       --fix              apply the ready-made fixes to your files. Review them with
                          git diff before you commit
       --fail-on <level>  exit with code 1 if anything is at this level or above:
@@ -278,7 +279,7 @@ async function ship(argv: string[]): Promise<number> {
     return 0;
   }
   const format = values.format!;
-  if (!['text', 'markdown', 'json', 'sarif', 'prompt', 'patch', 'badge'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, sarif, prompt, patch or badge.`);
+  if (!['text', 'markdown', 'json', 'sarif', 'prompt', 'patch', 'badge', 'badge-json'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, sarif, prompt, patch, badge or badge-json.`);
   const failOn = values['fail-on'] as ShipSeverity | undefined;
   if (failOn && !SHIP_LEVELS.includes(failOn)) throw new UsageError(`Unknown level "${failOn}". Use ${SHIP_LEVELS.join(', ')}.`);
   if (positionals.length > 1) throw new UsageError('Give one folder at most.');
@@ -330,6 +331,7 @@ async function ship(argv: string[]): Promise<number> {
   else if (format === 'markdown') process.stdout.write(formatShipMarkdown(r));
   else if (format === 'prompt') process.stdout.write(allFixesPrompt(r) + '\n');
   else if (format === 'badge') process.stdout.write(badgeMarkdown(r) + '\n');
+  else if (format === 'badge-json') process.stdout.write(badgeJson(r));
   else process.stdout.write(formatShipText(r, { color, all: values.all, fixable: new Set(fixes.fixed) }));
 
   if (failOn && r.findings.some((f) => SHIP_LEVELS.indexOf(f.severity) >= SHIP_LEVELS.indexOf(failOn))) return 1;

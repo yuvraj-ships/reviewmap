@@ -182,6 +182,10 @@ uploaded and the link works forever. It never has code in it. File paths and rou
 "Include file names", which is meant for sending to your team, not for posting. **Post on X** opens a post with the
 link ready.
 
+**Save image** (or **Copy image**) makes a 1200×630 picture of your score for X, Threads or LinkedIn: the score, the
+verdict, how many problems of each kind, and whether your AI agent can break anything. It's drawn in your browser and
+has no code, file names or keys in it. It says "My app" unless you tick the box to include the project name.
+
 ### Badge
 
 `npx reviewmap ship --format badge` (or **Copy badge** on the web report) gives you Markdown for your README:
@@ -189,6 +193,37 @@ link ready.
 [![Launch check: passed 100/100](https://img.shields.io/badge/launch_check-passed_100%2F100-brightgreen)](https://yuvraj-ships.github.io/reviewmap/#/ship)
 
 It shows what the check found when you ran it. It isn't a guarantee, and it doesn't update by itself.
+
+**A badge that keeps itself up to date.** Add this workflow to a public repo. On every push to your main branch it runs
+the launch check on the whole project and saves the result to a branch called `reviewmap-badge` (one small file, replaced
+each time, so it never adds to your history):
+
+```yaml
+# .github/workflows/launch-badge.yml
+name: Launch check badge
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  badge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: yuvraj-ships/reviewmap@v1
+        with:
+          badge: true
+```
+
+Then put this in your README, with your own name and repo:
+
+```markdown
+[![Launch check](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FOWNER%2FREPO%2Freviewmap-badge%2Fbadge.json)](https://yuvraj-ships.github.io/reviewmap/#/ship)
+```
+
+The first run prints the exact line in the job summary. To host the badge file yourself, use
+`npx reviewmap ship --format badge-json`.
 
 ### Block a deploy that isn't safe
 

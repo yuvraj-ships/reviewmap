@@ -727,6 +727,7 @@ function renderShip() {
     again: () => (location.hash = '#/ship'),
     markedHere: new Set(marked),
     project: shipProject,
+    notify: (msg, bad) => toast(msg, bad),
     download: (name, text) => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text], { type: 'text/x-diff' }));

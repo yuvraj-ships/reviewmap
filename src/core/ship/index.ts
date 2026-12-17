@@ -231,13 +231,35 @@ export async function checkSite(r: ShipReport, site: string, get: Get): Promise<
   return rescore(r);
 }
 
-/** A Markdown badge for a README: the score, linking to the launch check. It's what the check found, not a guarantee. */
-export function badgeMarkdown(r: ShipReport, link = `${SITE}#/ship`): string {
+/** The badge's text and colour: the score, and how bad the worst problem is. */
+function badgeParts(r: ShipReport): { message: string; color: string } {
   const worst = SEVERITY_ORDER.find((s) => r.findings.some((f) => f.severity === s));
   const color = !worst || worst === 'low' ? 'brightgreen' : worst === 'medium' ? 'green' : worst === 'high' ? 'orange' : 'red';
   const message = worst === 'critical' || worst === 'high' ? `${r.score}/100` : `passed ${r.score}/100`;
+  return { message, color };
+}
+
+/** A Markdown badge for a README: the score, linking to the launch check. It's what the check found, not a guarantee. */
+export function badgeMarkdown(r: ShipReport, link = `${SITE}#/ship`): string {
+  const { message, color } = badgeParts(r);
   const esc = (t: string) => encodeURIComponent(t.replace(/-/g, '--').replace(/_/g, '__').replace(/ /g, '_'));
   return `[![Launch check: ${message}](https://img.shields.io/badge/${esc('launch check')}-${esc(message)}-${color})](${link})`;
+}
+
+/** The badge as shields.io endpoint JSON, so a badge can update itself from a file the Action keeps current. */
+export function badgeJson(r: ShipReport): string {
+  const { message, color } = badgeParts(r);
+  return JSON.stringify({ schemaVersion: 1, label: 'launch check', message, color }, null, 2) + '\n';
+}
+
+/** The branch and file the Action writes the live badge to. */
+export const BADGE_BRANCH = 'reviewmap-badge';
+export const BADGE_FILE = 'badge.json';
+
+/** README Markdown for the live badge of a public GitHub repo. */
+export function liveBadgeMarkdown(owner: string, repo: string, link = `${SITE}#/ship`): string {
+  const raw = `https://raw.githubusercontent.com/${owner}/${repo}/${BADGE_BRANCH}/${BADGE_FILE}`;
+  return `[![Launch check](https://img.shields.io/endpoint?url=${encodeURIComponent(raw)})](${link})`;
 }
 
 /** One prompt that hands every fix to an AI coding tool, most important first. */

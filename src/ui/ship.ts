@@ -5,6 +5,7 @@ import { checkResilience, type ResilienceReport } from '../core/ship/resilience.
 import { checkReadiness, readyPrompt, readyTitle, readyVerdict, type ReadyReport } from '../core/ship/ready.js';
 import { callMonthly, findAiCalls, money, PRICES_CHECKED, type BillCall } from '../core/ship/bill.js';
 import { encodeShared, SHARE_PREFIX, toShared, type SharedShip } from '../core/share.js';
+import { CARD_HEIGHT, CARD_WIDTH, shareCardSvg } from '../core/card.js';
 import { h } from './dom.js';
 
 export interface ShipDeps {
@@ -169,6 +170,24 @@ export interface ShipReportDeps extends ShipDeps {
   project?: Project;
   /** Save a file to the person's computer. */
   download?: (name: string, text: string) => void;
+  /** Show a short message. */
+  notify?: (msg: string, bad?: boolean) => void;
+}
+
+/** Draw the share card to a PNG, in this tab. */
+export function cardPng(svg: string): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = CARD_WIDTH;
+      canvas.height = CARD_HEIGHT;
+      canvas.getContext('2d')!.drawImage(img, 0, 0);
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Couldn’t make the image.'))), 'image/png');
+    };
+    img.onerror = () => reject(new Error('Couldn’t make the image.'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
 }
 
 const PATCH_FILE = 'reviewmap-fixes.patch';
@@ -356,7 +375,31 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
     'label',
     { className: 'share-opt muted small' },
     details,
-    ' Include file names in the link (for your team, not for posting)',
+    ' Include the project and file names (for your team, not for posting)',
+  );
+  // The share image: score, verdict and counts, drawn here. The project name only goes on it with the box ticked.
+  const card = () => cardPng(shareCardSvg(r, { project: details.checked }));
+  const saveImg = h('button', { className: 'btn', type: 'button', title: 'A picture of your score for X, Threads or LinkedIn. No code is in it.' }, 'Save image');
+  saveImg.addEventListener('click', () =>
+    void card()
+      .then((b) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = 'launch-check.png';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        deps.notify?.('Saved launch-check.png. Attach it to your post.');
+      })
+      .catch((e: Error) => deps.notify?.(e.message, true)),
+  );
+  const canCopyImg = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write;
+  const copyImg = canCopyImg ? h('button', { className: 'btn', type: 'button', title: 'Copy the picture, then paste it into your post' }, 'Copy image') : null;
+  copyImg?.addEventListener('click', () =>
+    // Safari needs the ClipboardItem made inside the click, with the image still on its way.
+    void navigator.clipboard
+      .write([new ClipboardItem({ 'image/png': card() })])
+      .then(() => deps.notify?.('Image copied. Paste it into your post.'))
+      .catch(() => deps.notify?.('Couldn’t copy the image here. Use Save image instead.', true)),
   );
   const badge = h('button', { className: 'btn', type: 'button', title: 'Markdown for your README, showing this score' }, 'Copy badge');
   badge.addEventListener('click', () => void deps.copy(badgeMarkdown(r), 'Badge'));
@@ -404,7 +447,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
             SEVERITY_ORDER.filter((s) => n(s)).map((s) => h('span', { className: 'sev-count' }, chip(s), ` ${n(s)}`)),
           ),
         ),
-        h('div', { className: 'summary-actions ship-actions' }, fixAll, fixesBtn, share, post, badge, again, shareOpts),
+        h('div', { className: 'summary-actions ship-actions' }, fixAll, fixesBtn, share, post, saveImg, copyImg, badge, again, shareOpts),
       ),
       h(
         'div',

@@ -34,7 +34,13 @@ inputs:
     description: Run the launch check, "will it break?" and the AI cost check on the files the pull request changes. Needs actions/checkout first. Files are read, never run.
     default: 'true'
 
+  badge:
+    description: On pushes to your default branch, run the launch check on the whole project and keep a live README badge up to date (saved to the reviewmap-badge branch). Needs actions/checkout and "permissions: contents: write". Public repositories only.
+    default: 'false'
+
 outputs:
+  score:
+    description: Launch check score out of 100 (badge runs only).
   level:
     description: Overall level. skip, low, medium, high or critical.
   minutes:

@@ -19,6 +19,7 @@ import { checkScope } from '../core/scope.js';
 import { formatScopeMarkdown, formatSplitMarkdown } from './extras.js';
 import { checkedOut } from './checkout.js';
 import { collectProject } from './ship.js';
+import { BADGE_BRANCH, BADGE_FILE, badgeJson, liveBadgeMarkdown, runShip } from '../core/ship/index.js';
 import { blockReasons, prChecks, prChecksMarkdown, reviewerRequest, teamMarkdown, teamPlan, type PrChecks } from './prcomment.js';
 
 declare const __VERSION__: string;
@@ -44,7 +45,7 @@ const setOutput = (name: string, value: string) => {
 
 interface PullEvent {
   pull_request?: { number: number; title?: string; body?: string | null; user?: { login?: string }; base: { sha: string }; head: { sha: string } };
-  repository?: { private?: boolean };
+  repository?: { private?: boolean; default_branch?: string };
 }
 
 async function api(path: string, token: string, init: RequestInit & { accept?: string } = {}): Promise<Response> {
@@ -128,13 +129,72 @@ async function upsertComment(repo: string, num: number, token: string, body: str
   return existing ? 'updated' : 'created';
 }
 
+/**
+ * The live badge: run the launch check on the default branch and save the result as shields.io JSON on a
+ * branch of its own, as a single commit that replaces the last one, so it never adds to your history.
+ */
+async function updateBadge(repo: string, token: string, event: PullEvent): Promise<void> {
+  const ws = process.env.GITHUB_WORKSPACE;
+  const sha = process.env.GITHUB_SHA ?? '';
+  if (!ws || !checkedOut(ws, sha)) throw new Error('The live badge needs the code: add actions/checkout before this step.');
+  const branch = (process.env.GITHUB_REF ?? '').replace(/^refs\/heads\//, '');
+  const main = event.repository?.default_branch;
+  if (main && branch !== main) {
+    command('notice', `The live badge only updates from ${main}, so this run on ${branch || 'another ref'} left it alone.`);
+    return;
+  }
+  const r = runShip(collectProject(ws));
+  const fail = (what: string, res: Response) =>
+    new Error(
+      res.status === 403 || res.status === 404
+        ? `Couldn't save the live badge (${what}: ${res.status}). Give the job write access with "permissions: contents: write".`
+        : `Couldn't save the live badge (${what}: ${res.status}).`,
+    );
+  const tree = await api(`/repos/${repo}/git/trees`, token, { method: 'POST', body: JSON.stringify({ tree: [{ path: BADGE_FILE, mode: '100644', type: 'blob', content: badgeJson(r) }] }) });
+  if (!tree.ok) throw fail('tree', tree);
+  const commit = await api(`/repos/${repo}/git/commits`, token, {
+    method: 'POST',
+    body: JSON.stringify({ message: `Launch check: ${r.score}/100 (${sha.slice(0, 7)})`, tree: ((await tree.json()) as { sha: string }).sha, parents: [] }),
+  });
+  if (!commit.ok) throw fail('commit', commit);
+  const commitSha = ((await commit.json()) as { sha: string }).sha;
+  let ref = await api(`/repos/${repo}/git/refs/heads/${BADGE_BRANCH}`, token, { method: 'PATCH', body: JSON.stringify({ sha: commitSha, force: true }) });
+  if (ref.status === 404 || ref.status === 422) ref = await api(`/repos/${repo}/git/refs`, token, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${BADGE_BRANCH}`, sha: commitSha }) });
+  if (!ref.ok) throw fail('branch', ref);
+
+  const [owner, name] = repo.split('/');
+  const md = liveBadgeMarkdown(owner!, name!);
+  const isPublic = event.repository?.private === false;
+  const summary = [
+    `### Launch check: ${r.score}/100`,
+    '',
+    r.verdict,
+    '',
+    `Saved to the \`${BADGE_BRANCH}\` branch. Put this in your README:`,
+    '',
+    '```markdown',
+    md,
+    '```',
+    ...(isPublic ? [] : ['', '_This repository is private, so shields.io can’t read the badge file. The badge only works on public repositories._']),
+  ].join('\n');
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
+  process.stdout.write(`Launch check ${r.score}/100, saved to ${BADGE_BRANCH}/${BADGE_FILE}.\nREADME badge: ${md}\n`);
+  if (!isPublic) command('warning', 'This repository is private, so shields.io can’t read the badge file. The live badge only works on public repositories.');
+  setOutput('score', String(r.score));
+  setOutput('launch-findings', String(r.findings.length));
+}
+
 async function run(): Promise<void> {
   const token = input('token');
   const repo = process.env.GITHUB_REPOSITORY ?? '';
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8')) as PullEvent;
   const pr = event.pull_request;
+  if (!pr && bool('badge', false)) {
+    if (!token) throw new Error('No token. The default github.token should work; check the "token" input.');
+    return updateBadge(repo, token, event);
+  }
   if (!pr) {
-    command('warning', 'Review Map only runs on pull_request events. Nothing to do here.');
+    command('warning', 'Review Map runs on pull_request events (or on pushes to your main branch with badge: true). Nothing to do here.');
     return;
   }
   if (!token) throw new Error('No token. The default github.token should work; check the "token" input.');
