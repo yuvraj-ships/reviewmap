@@ -6,6 +6,7 @@ import { checkReadiness, readyPrompt, readyTitle, readyVerdict, type ReadyReport
 import { callMonthly, findAiCalls, money, PRICES_CHECKED, type BillCall } from '../core/ship/bill.js';
 import { encodeShared, SHARE_PREFIX, toShared, type SharedShip } from '../core/share.js';
 import { CARD_HEIGHT, CARD_WIDTH, shareCardSvg } from '../core/card.js';
+import { findTargets } from '../core/ship/probe.js';
 import { h } from './dom.js';
 
 export interface ShipDeps {
@@ -172,6 +173,8 @@ export interface ShipReportDeps extends ShipDeps {
   download?: (name: string, text: string) => void;
   /** Show a short message. */
   notify?: (msg: string, bad?: boolean) => void;
+  /** Run the break-in test against the project's own database, then show the report again. */
+  onProbe?: () => Promise<void>;
 }
 
 /** Draw the share card to a PNG, in this tab. */
@@ -304,6 +307,42 @@ function readySection(rd: ReadyReport, deps: ShipReportDeps) {
 }
 
 /** The rough AI bill, with traffic you can change. */
+/** "Try to break in": shown when the project has a Supabase or Firebase config, before the test has run. */
+function breakInCard(r: ShipReport, deps: ShipReportDeps) {
+  const targets = deps.project ? findTargets(deps.project) : [];
+  if (!targets.length || !deps.onProbe || r.checks.some((c) => c.id === 'break-in' && c.status !== 'skip')) return null;
+  const example = deps.project?.source === 'sample';
+  const fromGitHub = deps.project?.source === 'github';
+  const where = targets.map((t) => (t.kind === 'supabase' ? `your Supabase database (${t.url.replace(/^https:\/\//, '')})` : `your Firebase project (${t.projectId})`)).join(' and ');
+  const mine = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  const go = h('button', { className: 'btn primary', type: 'button', disabled: !example }, 'Try to break in') as HTMLButtonElement;
+  mine.addEventListener('change', () => (go.disabled = !mine.checked));
+  go.addEventListener('click', () => {
+    go.disabled = true;
+    go.textContent = 'Asking your database…';
+    void deps.onProbe!().catch((e: Error) => {
+      deps.notify?.(e.message, true);
+      go.disabled = false;
+      go.textContent = 'Try to break in';
+    });
+  });
+  return h(
+    'section',
+    { className: 'bill-card break-in-card' },
+    h('p', { className: 'label' }, 'Break-in test'),
+    h('h2', { className: 'break-in-title' }, 'Can a stranger read your data?'),
+    fromGitHub
+      ? h('p', { className: 'muted' }, 'This test asks your database directly, so it only runs on your own project: drop your project folder here, or run ', h('code', {}, 'npx reviewmap ship --probe'), ' in it.')
+      : [
+          h('p', { className: 'muted' }, `We’ll ask ${where}, from this tab, what someone who isn’t logged in could read, using only the public key your app already ships. We only count rows: nothing is downloaded or changed, and the requests go straight from this tab to your database.`),
+          example
+            ? h('p', { className: 'muted small' }, 'This is a made-up app, so its database is simulated.')
+            : h('label', { className: 'share-opt muted small' }, mine, ' This is my project, and I’m allowed to test it'),
+          h('div', { className: 'issue-actions' }, go),
+        ],
+  );
+}
+
 function billCard(calls: BillCall[]) {
   const users = h('input', { type: 'number', min: '0', step: '10', value: '100', className: 'bill-in', 'aria-label': 'Users a day' }) as HTMLInputElement;
   const uses = h('input', { type: 'number', min: '0', step: '1', value: '3', className: 'bill-in', 'aria-label': 'Times each user uses each AI feature a day' }) as HTMLInputElement;
@@ -455,6 +494,7 @@ export function renderShipReport(app: HTMLElement, r: ShipReport, deps: ShipRepo
         h(
           'div',
           { className: 'issues' },
+          breakInCard(r, deps),
           aiCalls.length ? billCard(aiCalls) : null,
           r.findings.length
             ? r.findings.map((f, i) => findingCard(f, i, deps, patches.get(f)))

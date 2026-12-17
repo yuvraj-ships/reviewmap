@@ -6,6 +6,7 @@ import { declaredDeps, lookupPackage, POPULAR_NPM, POPULAR_PYPI, type Dep, type 
 import { registryFindings } from './extra.js';
 import { CONFIG_FILE, loadConfig, type LoadedConfig } from '../config.js';
 import { checkLive, type Get } from './live.js';
+import { findTargets, probeTargets, type Http } from './probe.js';
 import { confidenceOf } from './confidence.js';
 import { SITE } from '../summary.js';
 import { findKeys, maskLine } from './secrets.js';
@@ -14,6 +15,7 @@ export { CONFIDENCE_LABEL, CONFIDENCE_TEXT, confidenceOf } from './confidence.js
 
 export { canFix, fixFindings, unifiedDiff, type FileChange, type FixResult } from './patches.js';
 export { checkLive, scriptsIn, siteUrl, type Fetched, type Get, type LiveResult } from './live.js';
+export { fetchHttp, findTargets, probeTargets, type Http, type ProbeResponse, type ProbeTarget } from './probe.js';
 
 export * from './types.js';
 export { wanted, MAX_FILES, MAX_READ_BYTES } from './project.js';
@@ -228,6 +230,28 @@ export async function checkSite(r: ShipReport, site: string, get: Get): Promise<
   r.findings.push(...live.findings);
   r.checks.push({ id: 'live-site', name: 'Your live site', passed: 'Your .env files and .git folder can’t be downloaded, and no secret key is in the JavaScript your pages load.', status: 'pass', count: 0 });
   for (const n of live.notes) (/^Live site checked/.test(n.title) ? r.fine : r.manual).push(n);
+  return rescore(r);
+}
+
+export const BREAK_IN_PASSED = 'Not logged in, a stranger with your public key couldn’t read your tables, files or database.';
+
+/**
+ * Add the break-in test to a report: ask the project's own Supabase or Firebase what a stranger could
+ * read with the public key it already ships. Counts only. Only run it on projects you own.
+ */
+export async function checkProbe(r: ShipReport, project: Project, http: Http): Promise<ShipReport> {
+  const targets = findTargets(project);
+  if (!targets.length) {
+    r.manual.push({ title: 'Nothing to break into', text: 'We didn’t find a Supabase URL and public key, or a Firebase config, in this project.' });
+    return rescore(r);
+  }
+  const res = await probeTargets(targets, http);
+  r.findings = r.findings.filter((f) => f.check !== 'break-in');
+  r.findings.push(...res.findings);
+  r.checks = r.checks.filter((c) => c.id !== 'break-in');
+  // Nothing answered (offline, paused project): the test didn't run, so it can't pass.
+  r.checks.push({ id: 'break-in', name: 'Break-in test', passed: BREAK_IN_PASSED, status: res.tested.length ? 'pass' : 'skip', count: 0 });
+  for (const n of res.notes) (n.title === 'Break-in test' ? r.fine : r.manual).push(n);
   return rescore(r);
 }
 

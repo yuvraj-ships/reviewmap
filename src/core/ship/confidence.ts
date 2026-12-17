@@ -37,6 +37,7 @@ const BY_CHECK: Record<string, Confidence> = {
   'data-files': 'sure',
   'live-site': 'sure',
   agent: 'likely',
+  'break-in': 'sure',
 };
 
 /** Exceptions, by check and title. First match wins. */

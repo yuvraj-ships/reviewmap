@@ -1982,3 +1982,7 @@ body.dragging.home-mode .drop-zone,
 .shared-cta p {
   margin: 0 0 14px;
 }
+
+.break-in-card { border-color: var(--accent); }
+.break-in-title { font-size: 1.15rem; margin: 2px 0 8px; }
+.break-in-card .issue-actions { margin-top: 10px; }

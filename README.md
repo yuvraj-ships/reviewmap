@@ -174,6 +174,21 @@ For phone apps, `npx reviewmap ready` checks what Google Play and App Review rej
 
 The [launch check page](https://yuvraj-ships.github.io/reviewmap/#/ship) has a Flutter example report next to the web one.
 
+### Can a stranger read your data? (break-in test)
+
+Reading code can only guess whether your database is open. The break-in test asks it. If your project has a Supabase URL
+and public key, or a Firebase config, click **Try to break in** on the report (or run `npx reviewmap ship --probe`). It
+asks your database, not logged in, what a stranger could get with the public key your app already ships:
+
+- each table: how many rows anyone can read, and which personal columns (email, phone, address…) they include
+- storage buckets anyone can list
+- Firebase: an open Realtime Database, readable Firestore collections, a listable storage bucket
+- sign-ups that don't need a confirmed email
+
+It only counts. Rows are counted with HEAD requests and count queries, so no data is downloaded, and nothing is written
+or deleted. The requests go straight from your browser or terminal to your database. Only run it on projects you own;
+the website asks you to confirm that first. The example report uses a pretend database.
+
 ### Share your result
 
 **Copy share link** on the report makes a link that opens your result for anyone: the score, each problem and the checks.

@@ -9,7 +9,7 @@ import { atLeast } from '../core/summary.js';
 import { formatJson, formatMarkdown, formatSarif, formatText } from './format.js';
 import { changes, fetchPullRequest, lastReviewed, markReviewed, patchAt, repoRoot, type Changes } from './git.js';
 import { serve } from './mcp.js';
-import { allFixesPrompt, badgeJson, badgeMarkdown, checkRegistries, checkSite, fixFindings, runShip, unifiedDiff, type Fetched, type ShipSeverity } from '../core/ship/index.js';
+import { allFixesPrompt, badgeJson, badgeMarkdown, checkProbe, checkRegistries, checkSite, fetchHttp, fixFindings, runShip, unifiedDiff, type Fetched, type ShipSeverity } from '../core/ship/index.js';
 import { estimateBill } from '../core/ship/bill.js';
 import { checkResilience } from '../core/ship/resilience.js';
 import { breakPrompt, formatBreakMarkdown, formatBreakText } from './resilience.js';
@@ -85,6 +85,10 @@ Launch check options (reviewmap ship)
       --url <site>       also check your deployed site: can anyone download its .env or
                          .git folder, and is a secret key in its JavaScript? Only use
                          this on sites you own
+      --probe            break-in test: ask your own Supabase or Firebase, not logged
+                         in, what a stranger could read with the public key in your
+                         code. It only counts rows, never downloads or changes data.
+                         Only use this on projects you own
 
 AI bill (reviewmap bill)
       --users <n>        active users a day (default 100)
@@ -263,6 +267,7 @@ async function ship(argv: string[]): Promise<number> {
     options: {
       offline: { type: 'boolean' },
       url: { type: 'string' },
+      probe: { type: 'boolean' },
       fine: { type: 'string' },
       reason: { type: 'string' },
       fix: { type: 'boolean' },
@@ -299,6 +304,11 @@ async function ship(argv: string[]): Promise<number> {
       throw new UsageError((e as Error).message);
     }
     if (process.stderr.isTTY) process.stderr.write(' '.repeat(70) + '\r');
+  }
+  if (values.probe) {
+    if (process.stderr.isTTY) process.stderr.write('Break-in test: asking your database what a stranger could read (counts only)…\r');
+    r = await checkProbe(r, project, fetchHttp);
+    if (process.stderr.isTTY) process.stderr.write(' '.repeat(80) + '\r');
   }
   if (values.fine !== undefined) {
     const n = Number(values.fine);

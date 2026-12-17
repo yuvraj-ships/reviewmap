@@ -4229,7 +4229,8 @@ var BY_CHECK = {
   config: "likely",
   "data-files": "sure",
   "live-site": "sure",
-  agent: "likely"
+  agent: "likely",
+  "break-in": "sure"
 };
 var BY_TITLE = [
   ["secrets", /^Possible secret|looks like a password|hard-coded/i, "likely"],

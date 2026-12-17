@@ -9,7 +9,7 @@ import { RULES, SEVERITY_LABEL } from './core/rules.js';
 import { SAMPLES } from './samples/index.js';
 import { squarify } from './ui/treemap.js';
 import { $, h } from './ui/dom.js';
-import { checkRegistries, findingKey, markFine, runShip, unmarkFine, type Project, type ShipFinding, type ShipReport } from './core/ship/index.js';
+import { checkProbe, checkRegistries, fetchHttp, findingKey, markFine, runShip, unmarkFine, type Project, type ShipFinding, type ShipReport } from './core/ship/index.js';
 import { vibeApp } from './samples/vibeapp.js';
 import { flutterApp } from './samples/flutterapp.js';
 import { renderSharedShip, renderShipHome, renderShipReport, type ShipDeps } from './ui/ship.js';
@@ -728,6 +728,15 @@ function renderShip() {
     markedHere: new Set(marked),
     project: shipProject,
     notify: (msg, bad) => toast(msg, bad),
+    onProbe: async () => {
+      const project = shipProject!;
+      const http = project.source === 'sample' ? (await import('./samples/probedemo.js')).demoHttp : fetchHttp;
+      await checkProbe(r, project, http);
+      const found = r.findings.filter((f) => f.check === 'break-in');
+      shipOriginal.push(...found.filter((f) => !shipOriginal.includes(f)));
+      renderShip();
+      toast(found.length ? `Break-in test: ${found.length} way${found.length === 1 ? '' : 's'} in. They’re in the list, sorted by how bad they are.` : 'Break-in test: a stranger couldn’t read anything. Nice.', found.length > 0);
+    },
     download: (name, text) => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text], { type: 'text/x-diff' }));
