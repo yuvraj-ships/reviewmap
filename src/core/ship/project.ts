@@ -17,6 +17,8 @@ export const MAX_FILES = 4000;
 
 /** read: open and scan it · name: only its name matters (databases, keys) · skip: ignore. */
 export function wanted(path: string): 'read' | 'name' | 'skip' {
+  // .vscode is skipped, except the file that lists the agent's tools. ('.vscode/x.ts' is how folder walkers ask "go in?")
+  if (/^(.*\/)?\.vscode\/(mcp\.json|x\.ts)$/.test(path) && !SKIP_DIR.test(path.replace(/(^|\/)\.vscode\/[^/]+$/, ''))) return path.endsWith('mcp.json') ? 'read' : 'name';
   if (SKIP_DIR.test(path) || LOCKFILE.test(path) || MINIFIED.test(path)) return 'skip';
   if (NAME_ONLY.test(path)) return 'name';
   if (READ_EXT.test(path) || READ_NAME.test(path)) return 'read';

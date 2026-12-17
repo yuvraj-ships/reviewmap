@@ -740,8 +740,8 @@ function loadConfig(text) {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...NO_CONFIG, errors: [`${CONFIG_FILE} should be a JSON object.`] };
   for (const k of Object.keys(raw)) if (!["ignore", "rules", "watch", "custom", "allow", "team", "$schema"].includes(k)) errors.push(`Unknown setting "${k}" (use ignore, rules, watch, custom, allow or team).`);
-  const strings = (v, what) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : (v !== void 0 && errors.push(`"${what}" should be a list of path patterns.`), []);
-  const ignore = strings(raw.ignore, "ignore").map(globToRegExp);
+  const strings2 = (v, what) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : (v !== void 0 && errors.push(`"${what}" should be a list of path patterns.`), []);
+  const ignore = strings2(raw.ignore, "ignore").map(globToRegExp);
   const rules = /* @__PURE__ */ new Map();
   for (const [id, v] of Object.entries(raw.rules ?? {})) {
     if (v === "off") rules.set(id, null);
@@ -761,7 +761,7 @@ function loadConfig(text) {
     }
     try {
       const re = new RegExp(r.pattern, (r.flags ?? "").replace(/[^imsu]/g, ""));
-      const globs = strings(r.paths, `custom[${i}].paths`).map(globToRegExp);
+      const globs = strings2(r.paths, `custom[${i}].paths`).map(globToRegExp);
       custom.push({ rule: r, re, where: (p) => !globs.length || globs.some((g2) => g2.test(p)), severity: toSeverity(r.severity, 2) });
     } catch (err) {
       errors.push(`custom[${i}] (${r.id}): the pattern isn\u2019t a valid regular expression (${err instanceof Error ? err.message : String(err)}).`);
@@ -1996,6 +1996,7 @@ var MINIFIED = /\.min\.(js|css)$|\.map$|\.bundle\.js$|(^|\/)(chunk|vendor)[-.][\
 var MAX_READ_BYTES = 400 * 1024;
 var MAX_FILES = 4e3;
 function wanted(path) {
+  if (/^(.*\/)?\.vscode\/(mcp\.json|x\.ts)$/.test(path) && !SKIP_DIR.test(path.replace(/(^|\/)\.vscode\/[^/]+$/, ""))) return path.endsWith("mcp.json") ? "read" : "name";
   if (SKIP_DIR.test(path) || LOCKFILE.test(path) || MINIFIED.test(path)) return "skip";
   if (NAME_ONLY.test(path)) return "name";
   if (READ_EXT.test(path) || READ_NAME.test(path)) return "read";
@@ -3250,12 +3251,334 @@ var mobile = {
   }
 };
 
+// src/core/ship/agent.ts
+var code4 = (p) => `\`${p}\``;
+var at6 = (p, line) => `${code4(p)}${line ? ` (line ${line})` : ""}`;
+var AGENT_SIGN = /(^|\/)(\.claude\/|CLAUDE\.md$|AGENTS\.md$|GEMINI\.md$|\.cursor\/|\.cursorrules$|\.windsurfrules$|\.windsurf\/|\.codex\/|\.clinerules|\.roo\/|\.mcp\.json$|\.vscode\/mcp\.json$|\.github\/copilot-instructions\.md$)/;
+var MCP_FILE = /(^|\/)(\.mcp\.json|\.cursor\/mcp\.json|\.vscode\/mcp\.json|\.windsurf\/mcp_config\.json|\.roo\/mcp\.json|claude_desktop_config\.json|mcp\.json)$/;
+var CODEX_FILE = /(^|\/)\.codex\/config\.toml$/;
+var CLAUDE_SETTINGS = /(^|\/)\.claude\/settings(\.local)?\.json$/;
+var SEATBELT = /reviewmap(@[\w.-]+)?\s+seatbelt/;
+var DB_URL = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?):\/\/[^\s'"`]+/i;
+function parseJsonc(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    try {
+      const plain = text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, s) => s ?? "").replace(/,(\s*[}\]])/g, "$1");
+      return JSON.parse(plain);
+    } catch {
+      return void 0;
+    }
+  }
+}
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var strings = (v) => typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x) => typeof x === "string") : isObj(v) ? Object.values(v).flatMap(strings) : [];
+function localEnv(c) {
+  const vars = /* @__PURE__ */ new Map();
+  const files = c.files.filter((f) => isEnvFile(f.path) && !isEnvTemplate(f.path));
+  for (const f of files) {
+    for (const l of f.lines) {
+      const m = /^\s*(?:export\s+)?([A-Za-z_][\w]*)\s*=\s*(.*)$/.exec(l);
+      if (m && m[2].trim() && !vars.has(m[1])) vars.set(m[1], m[2].trim().replace(/^(['"])(.*)\1$/, "$2"));
+    }
+  }
+  return { vars, files };
+}
+var fill = (s, vars) => s.replace(/\$\{(?:env:)?([A-Za-z_]\w*)\}|\$([A-Z_][A-Z0-9_]*)/g, (all, a2, b) => vars.get(a2 ?? b) ?? all);
+function serversIn(c, vars) {
+  const out = [];
+  const lineOf2 = (f, name2) => {
+    const i = f.lines.findIndex((l) => l.includes(`"${name2}"`) || l.includes(`.${name2}]`) || l.includes(`."${name2}"]`));
+    return i < 0 ? void 0 : i + 1;
+  };
+  for (const f of c.files) {
+    if (MCP_FILE.test(f.path)) {
+      const data = parseJsonc(f.text);
+      if (!isObj(data)) continue;
+      const lists = [data.mcpServers, data.servers, isObj(data.mcp) ? data.mcp.servers : void 0].filter(isObj);
+      for (const list2 of lists) {
+        for (const [name2, s] of Object.entries(list2)) {
+          if (!isObj(s)) continue;
+          const text = fill([s.command, ...strings(s.args), s.url, s.serverUrl].filter((x) => typeof x === "string").join(" "), vars);
+          out.push({ name: name2, file: f, line: lineOf2(f, name2), text, values: [...strings(s.env), ...strings(s.headers)].map((v) => fill(v, vars)) });
+        }
+      }
+    } else if (CODEX_FILE.test(f.path)) {
+      let cur;
+      f.lines.forEach((l, i) => {
+        const head = /^\s*\[mcp_servers\.("?)([\w-]+)\1(\.(env|http_headers))?\]/.exec(l);
+        if (head) {
+          if (!head[3]) {
+            cur = { name: head[2], file: f, line: i + 1, text: "", values: [] };
+            out.push(cur);
+          }
+          return;
+        }
+        if (/^\s*\[/.test(l)) {
+          cur = void 0;
+          return;
+        }
+        if (!cur) return;
+        const kv = /^\s*([\w-]+)\s*=\s*(.+)$/.exec(l);
+        if (!kv) return;
+        const vals = [...kv[2].matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'/g)].map((m) => fill(m[1] ?? m[2] ?? "", vars));
+        if (["command", "args", "url"].includes(kv[1])) cur.text += " " + vals.join(" ");
+        else cur.values.push(...vals);
+      });
+    }
+  }
+  return out;
+}
+function remoteDb(url) {
+  const m = /:\/\/(?:[^@/\s]*@)?([^/:?\s]+)/.exec(url);
+  if (!m) return void 0;
+  const host = m[1].toLowerCase();
+  if (/^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?|host\.docker\.internal|db|database|postgres|mysql|mongo|mongodb|supabase_db\w*)$/.test(host)) return false;
+  if (host.startsWith("$")) return void 0;
+  return true;
+}
+var TOOLS = [
+  {
+    id: "supabase",
+    short: "change or delete your Supabase data",
+    name: "Supabase",
+    test: /mcp-server-supabase|mcp\.supabase\.com/i,
+    readOnly: /--read-only\b|read_only=true/i,
+    can: "change or delete the data in your Supabase database and change its settings",
+    severity: "high",
+    safer: "Add --read-only to the Supabase MCP server (or ?read_only=true to its URL), and point it at a development project or branch with --project-ref, not your live one."
+  },
+  {
+    id: "neon",
+    short: "delete your Neon databases",
+    name: "Neon",
+    test: /mcp-server-neon|mcp\.neon\.tech/i,
+    can: "run any SQL on your Neon databases and delete whole databases and branches",
+    severity: "high",
+    safer: "Use a Neon API key that only reaches a development project, and keep the live project out of the agent\u2019s reach."
+  },
+  {
+    id: "postgres",
+    short: "change or delete your database",
+    name: "database",
+    test: /postgres-mcp|mcp-server-postgres|mongodb-mcp-server|mcp-server-mongo|pg-mcp-server|@planetscale\/mcp|mcp-server-turso/i,
+    readOnly: /--access-mode[= ]restricted|--read-?only\b|readonly=true|READ_ONLY=(true|1)|MDB_MCP_READ_ONLY=(true|1)/i,
+    can: "change or delete rows and drop tables in that database",
+    severity: "high",
+    safer: "Give the database tool a read-only database user or its read-only mode (for example --access-mode=restricted or --readOnly), and connect it to a local or development database, not the live one.",
+    db: true
+  },
+  {
+    id: "railway",
+    short: "delete your Railway databases and services",
+    name: "Railway",
+    test: /@railway\/mcp|railway-mcp|mcp\.railway\.(app|com)/i,
+    can: "delete services, databases and volumes on Railway, which is how one agent erased a company\u2019s database and its backups in 9 seconds",
+    severity: "medium",
+    safer: "Remove the Railway tool when you\u2019re not using it, or give it a token for a staging project only. Keep backups somewhere the token can\u2019t reach."
+  },
+  {
+    id: "vercel",
+    short: "change your live Vercel deployments",
+    name: "Vercel",
+    test: /mcp\.vercel\.com|vercel-mcp|@vercel\/mcp/i,
+    can: "change your deployments, domains and environment variables on Vercel",
+    severity: "medium",
+    safer: "Remove the Vercel tool when you\u2019re not using it, or use a token scoped to one non-production team."
+  },
+  {
+    id: "cloud",
+    short: "change or delete your cloud resources",
+    name: "cloud",
+    test: /mcp\.cloudflare\.com|@cloudflare\/mcp|awslabs\.|aws-mcp|mcp-server-aws|@google-cloud\/mcp|gcloud-mcp|render-mcp|mcp\.render\.com|fly-mcp|flyctl\s+mcp|@digitalocean\/mcp|firebase-tools.*mcp|firebase\s+(experimental:)?mcp/i,
+    can: "change or delete cloud resources (servers, storage, databases) on that account",
+    severity: "medium",
+    safer: "Use credentials that only reach a test project or are read-only, and remove the tool when you\u2019re not using it."
+  },
+  {
+    id: "stripe",
+    short: "refund and create Stripe payments",
+    name: "Stripe",
+    test: /@stripe\/mcp|mcp\.stripe\.com|stripe-mcp/i,
+    can: "refund payments, cancel subscriptions and create charges",
+    severity: "medium",
+    safer: "Give the Stripe tool a test-mode key (sk_test_) or a restricted key with only the read permissions it needs."
+  }
+];
+var LIVE_STRIPE = /\b[sr]k_live_[A-Za-z0-9]{8,}/;
+var TEST_STRIPE = /\b[sr]k_test_[A-Za-z0-9]{8,}/;
+var RUN_ANYTHING = "Your coding agent can run any command without asking you";
+var agent = {
+  id: "agent",
+  name: "What your AI agent can break",
+  passed: "Your coding agent has no write access to live databases, cloud or payments, and still asks before running commands.",
+  applies: (c) => c.files.some((f) => AGENT_SIGN.test(f.path)),
+  run(c) {
+    const out = [];
+    const { vars, files: envFiles2 } = localEnv(c);
+    const remoteEnvDb = [...vars].find(([k, v]) => DB_URL.test(v) && remoteDb(v) === true && /DATABASE|DB_|POSTGRES|MONGO|MYSQL|DIRECT_URL/i.test(k));
+    for (const s of serversIn(c, vars)) {
+      const all = [s.text, ...s.values].join(" ");
+      const tool = TOOLS.find((t) => t.test.test(all));
+      if (!tool) {
+        if (/@modelcontextprotocol\/server-postgres/.test(all)) c.fine.push({ title: `${s.name}: read-only database tool`, text: `The official Postgres MCP server in ${code4(s.file.path)} only runs read-only queries, so the agent can look at data but not change it.` });
+        continue;
+      }
+      if (tool.readOnly?.test(all)) {
+        c.fine.push({ title: `${s.name}: read-only`, text: `The ${tool.name} tool in ${code4(s.file.path)} is set to read-only, so your agent can look but not change anything.` });
+        continue;
+      }
+      let sev = tool.severity;
+      let can = tool.can;
+      let short3 = tool.short;
+      let extra = "";
+      if (tool.db) {
+        const url = DB_URL.exec(all)?.[0];
+        const remote = url ? remoteDb(url) : void 0;
+        if (remote === false) {
+          c.fine.push({ title: `${s.name}: local database`, text: `The database tool in ${code4(s.file.path)} points at a database on your own computer, which is the safe way to let an agent work with data.` });
+          continue;
+        }
+        if (remote === void 0) extra = " We couldn\u2019t see which database it connects to; this matters if it\u2019s your live one.";
+      }
+      if (tool.id === "stripe") {
+        if (TEST_STRIPE.test(all) && !LIVE_STRIPE.test(all)) {
+          c.fine.push({ title: `${s.name}: Stripe test mode`, text: `The Stripe tool in ${code4(s.file.path)} uses a test key, so nothing it does touches real money.` });
+          continue;
+        }
+        if (LIVE_STRIPE.test(all)) {
+          sev = "high";
+          can = "refund real payments, cancel real subscriptions and create real charges, because it has a live key";
+          short3 = "move real money in Stripe";
+        }
+      }
+      out.push({
+        check: "agent",
+        severity: sev,
+        title: `Your coding agent can ${short3} (MCP server \u201C${s.name}\u201D)`,
+        what: `${at6(s.file.path, s.line)} gives your coding agent the ${tool.name} tool with full access, so it can ${can}. Agents follow instructions most of the time, not all of the time: one wrong guess and it can\u2019t be undone.${extra}`,
+        fix: [tool.safer, "Turn on the agent seatbelt (npx reviewmap seatbelt --install) so commands that can\u2019t be undone are stopped before they run.", "Make sure you have a recent backup that this tool can\u2019t delete."],
+        prompt: `${at6(s.file.path, s.line)} gives my coding agent the ${tool.name} MCP server "${s.name}" with full access, so it could ${can}. Please change that entry so it is safe: ${tool.safer} Don't remove the server unless there's no safe setting, and never print token values. Tell me what you changed and anything I need to do in the ${tool.name} dashboard myself.`,
+        path: s.file.path,
+        line: s.line,
+        confidence: tool.db && extra ? "maybe" : "likely"
+      });
+    }
+    let seatbelt = false;
+    let readsEnvBlocked = false;
+    for (const f of c.files) {
+      if (CLAUDE_SETTINGS.test(f.path)) {
+        if (SEATBELT.test(f.text)) seatbelt = true;
+        const data = parseJsonc(f.text);
+        const perms = isObj(data) && isObj(data.permissions) ? data.permissions : void 0;
+        if (!perms) continue;
+        const deny = strings(perms.deny);
+        if (deny.some((d) => /^Read\(.*\.env/.test(d))) readsEnvBlocked = true;
+        const bypass = perms.defaultMode === "bypassPermissions";
+        const anyBash = strings(perms.allow).find((a2) => /^(Bash|PowerShell)(\((\*|:\*|\*:\*)?\))?$/.test(a2.trim()));
+        if (bypass || anyBash) {
+          const line = f.lines.findIndex((l) => (bypass ? /bypassPermissions/ : /"(Bash|PowerShell)(\([*:]*\))?"/).test(l)) + 1 || void 0;
+          out.push(runAnything(f, line, bypass ? '"defaultMode": "bypassPermissions" turns off every permission question' : `"${anyBash}" in the allow list lets every shell command through`));
+        }
+      } else if (CODEX_FILE.test(f.path)) {
+        if (/^\s*approval_policy\s*=\s*"never"/m.test(f.text) && /^\s*sandbox_mode\s*=\s*"danger-full-access"/m.test(f.text)) {
+          out.push(runAnything(f, f.lines.findIndex((l) => /approval_policy/.test(l)) + 1 || void 0, 'approval_policy = "never" with sandbox_mode = "danger-full-access" lets Codex run anything, anywhere on your computer, without asking'));
+        }
+      } else if (/(^|\/)package\.json$/.test(f.path) || /\.(sh|bash|zsh|ps1)$/.test(f.path) || /(^|\/)Makefile$/.test(f.path)) {
+        const i = f.lines.findIndex((l) => /--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|\bcodex\b.*--yolo\b/.test(l));
+        if (i >= 0) out.push(runAnything(f, i + 1, "this script starts the agent with its permission questions switched off"));
+      }
+    }
+    const live = [];
+    if (remoteEnvDb) live.push(`${remoteEnvDb[0]} (a database on a real server, probably your live one)`);
+    for (const [k, v] of vars) {
+      if (LIVE_STRIPE.test(v)) live.push(`${k} (live Stripe payments)`);
+      else if (/SERVICE_ROLE/i.test(k) && v.length > 20) live.push(`${k} (full access to your Supabase data, skipping every rule)`);
+    }
+    const uncommitted = envFiles2.filter((f) => f.tracked !== true && c.project.source !== "github");
+    if (live.length && uncommitted.length && !readsEnvBlocked) {
+      const f = uncommitted[0];
+      out.push({
+        check: "agent",
+        severity: "medium",
+        title: "Your coding agent can read your live keys",
+        what: `Your local ${code4(f.path)} has ${live.slice(0, 4).join(", ")}${live.length > 4 ? ` and ${live.length - 4} more` : ""}. Your coding agent reads this file like any other, so a wrong guess (a \u201Ccleanup\u201D, a test run, a migration) happens on your real data and real money.`,
+        fix: [
+          "Use a separate development database (or a Supabase branch) and Stripe test keys (sk_test_) in your local .env.",
+          "Keep the live keys only in your hosting dashboard (Vercel, Netlify, Railway\u2026), where the live site reads them.",
+          'Or, in Claude Code, stop the agent reading the file: add "Read(./.env*)" to permissions.deny in .claude/settings.json.'
+        ],
+        prompt: `My local ${code4(f.path)} holds live keys (${live.map((l) => l.split(" ")[0]).join(", ")}), so my coding agent works against my real database and payments. Please help me set up a safe local setup: create a .env.development (or update .env.example) that uses a local or development database and Stripe test keys, make the app load it for local development, and add "Read(./.env*)" and "Read(./.env.*)" to permissions.deny in .claude/settings.json. Don't print or copy any key values; I'll move the live keys to my hosting dashboard myself.`,
+        path: f.path,
+        confidence: "likely"
+      });
+    }
+    if (remoteEnvDb) {
+      for (const f of c.files) {
+        if (!/(^|\/)package\.json$/.test(f.path)) continue;
+        const i = f.lines.findIndex((l) => /prisma\s+migrate\s+reset|--accept-data-loss|--force-reset|supabase\s+db\s+reset\s+--linked|drizzle-kit\s+drop|DROP\s+(TABLE|DATABASE|SCHEMA)\b|TRUNCATE\s+\w/i.test(l));
+        if (i < 0) continue;
+        const script = /"([^"]+)"\s*:/.exec(f.lines[i])?.[1];
+        out.push({
+          check: "agent",
+          severity: "medium",
+          title: `${script ? `npm run ${script}` : "A script"} wipes the database your .env points at`,
+          what: `${at6(f.path, i + 1)} deletes or resets a database, and your local ${code4(remoteEnvDb[0])} points at a real server, probably your live database. Agents run scripts like this to \u201Cfix\u201D a failing migration, and you or the agent may not notice which database it hits.`,
+          fix: ["Point your local DATABASE_URL at a local or development database.", "Keep reset scripts for that local database only, and take a backup before any migration on the live one."],
+          prompt: `${at6(f.path, i + 1)} has a script that resets or deletes the database, and my local ${remoteEnvDb[0]} points at my live database. Please make this safe: have the script refuse to run unless the database host is localhost (or an explicit ALLOW_DB_RESET=1 is set), and set up a local development database for everyday work. Don't run the script.`,
+          path: f.path,
+          line: i + 1,
+          confidence: "likely"
+        });
+      }
+    }
+    const claude = c.files.some((f) => /(^|\/)(\.claude\/|CLAUDE\.md$)/.test(f.path));
+    if (seatbelt) c.fine.push({ title: "Agent seatbelt is on", text: "Claude Code checks every command against the Review Map seatbelt, so commands that can\u2019t be undone are stopped before they run." });
+    else if (claude) {
+      out.push({
+        check: "agent",
+        severity: "low",
+        title: "Claude Code runs without a seatbelt",
+        what: "Nothing stops Claude Code from running a command that can\u2019t be undone (deleting a folder, dropping a table, a force push) when it guesses wrong. Instructions in CLAUDE.md help, but agents don\u2019t always follow them.",
+        fix: ["Run npx reviewmap seatbelt --install in the project. It adds a hook that stops those commands, explains why, and lets everything else through."],
+        prompt: "Please run `npx -y reviewmap seatbelt --install` in this project and commit the change to .claude/settings.json, so destructive commands are stopped before they run.",
+        confidence: "sure"
+      });
+    }
+    if (out.some((f) => f.severity !== "low") || remoteEnvDb) {
+      c.manual.push({
+        title: "Keep a backup your agent can\u2019t delete",
+        text: "Turn on daily backups (Supabase: Database \u2192 Backups; Neon, Railway and others have the same). Keep at least one copy somewhere your agent\u2019s tokens can\u2019t reach, because backups stored with the data can be deleted along with it. Then try a restore once, so you know it works."
+      });
+    }
+    return out;
+  }
+};
+function runAnything(f, line, how) {
+  return {
+    check: "agent",
+    severity: "high",
+    title: RUN_ANYTHING,
+    what: `In ${at6(f.path, line)}, ${how}. Your coding agent can delete files, wipe a database or push to production without stopping to ask, and it will sometimes guess wrong.`,
+    fix: [
+      'Turn the permission questions back on, and allow only the specific commands you trust (for example "Bash(npm test:*)").',
+      "If you want the agent to work alone, run it in a container or a fresh copy of the project, with no live keys.",
+      "Turn on the agent seatbelt (npx reviewmap seatbelt --install). It stops commands that can\u2019t be undone even when everything else is allowed."
+    ],
+    prompt: `In ${at6(f.path, line)}, ${how}. Please change it so my coding agent asks before running commands again, and allow only these safe, specific commands: running tests, the linter, the type checker and the dev server. Keep everything else in the file as it is.`,
+    path: f.path,
+    line,
+    confidence: "sure"
+  };
+}
+
 // src/core/ship/checks.ts
 var RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 var cap = (s, max) => max && RANK[s] > RANK[max] ? max : s;
 var down = (s) => s === "critical" ? "high" : s === "high" ? "medium" : "low";
-var code4 = (p) => `\`${p}\``;
-var at6 = (p, line) => `${code4(p)}${line ? ` (line ${line})` : ""}`;
+var code5 = (p) => `\`${p}\``;
+var at7 = (p, line) => `${code5(p)}${line ? ` (line ${line})` : ""}`;
 var code_ = (f) => !f.docs && !isEnvFile(f.path) && /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|dart|swift|mm?)$/.test(f.path);
 var NO_PUBLIC_PREFIX = "Do not give it a NEXT_PUBLIC_, VITE_, REACT_APP_, EXPO_PUBLIC_ or PUBLIC_ prefix, because those are copied into the code sent to the browser.";
 function firstLine3(f, re) {
@@ -3268,7 +3591,7 @@ function authName(stack) {
 }
 var SUPABASE_ANON_OK = (path) => ({
   title: "Supabase anon key",
-  text: `The anon key (in ${code4(path)}) is designed to be public and will be in your website. That\u2019s fine, as long as Row Level Security is turned on for every table.`
+  text: `The anon key (in ${code5(path)}) is designed to be public and will be in your website. That\u2019s fine, as long as Row Level Security is turned on for every table.`
 });
 var secrets = {
   id: "secrets",
@@ -3302,7 +3625,7 @@ var secrets = {
           inApp ? "Move the call that needs it to your own backend (a Supabase Edge Function, Firebase Cloud Function or API route), check the user is logged in there, and have the app call that. Keys that must be in an app (Google Maps, Firebase) should be restricted to your app\u2019s package name and signing certificate instead." : client ? "Move the code that uses it to the server (an API route, server action or edge function) and have the page call that." : `Read it in the code with process.env.${kind.env} (or your language\u2019s equivalent).`
         ],
         prompt: [
-          `My app has a ${kind.name} written directly in ${at6(f.path, line)}.${inApp ? " This is a mobile app, so the key ships inside the app and anyone can extract it." : client ? " This file runs in the browser, so the key is visible to anyone." : ""}`,
+          `My app has a ${kind.name} written directly in ${at7(f.path, line)}.${inApp ? " This is a mobile app, so the key ships inside the app and anyone can extract it." : client ? " This file runs in the browser, so the key is visible to anyone." : ""}`,
           "Please:",
           "1. Remove the key from the code.",
           `2. Read it from a server-only environment variable called ${kind.env}. ${NO_PUBLIC_PREFIX}`,
@@ -3328,7 +3651,7 @@ var secrets = {
         for (const hit of findKeys(text)) {
           const firebaseConfig = /(^|\/)(google-services\.json|GoogleService-Info\.plist|firebase_options\.dart)$/.test(f.path);
           if (hit.kind.id === "google" && (firebaseConfig || /firebase|initializeApp|apiKey\s*:/i.test(f.text) && /apiKey/i.test(text) && !/GenerativeModel|generativelanguage|gemini|GoogleGenerativeAI|GoogleGenAI/i.test(f.text))) {
-            c.fine.push({ title: "Firebase web API key", text: `The apiKey in ${code4(f.path)} is meant to be public. It identifies your project; your Firebase security rules are what protect the data.` });
+            c.fine.push({ title: "Firebase web API key", text: `The apiKey in ${code5(f.path)} is meant to be public. It identifies your project; your Firebase security rules are what protect the data.` });
             continue;
           }
           add(f, i + 1, hit.kind, [hit.value]);
@@ -3404,7 +3727,7 @@ var publicEnv = {
           "Use it only in server code (an API route, server action or edge function) and have the page call that."
         ],
         prompt: [
-          `My app uses the environment variable ${name2}, first in ${at6(f.path, line)}. Because of its prefix, its value is bundled into the browser code, and it holds a secret.`,
+          `My app uses the environment variable ${name2}, first in ${at7(f.path, line)}. Because of its prefix, its value is bundled into the browser code, and it holds a secret.`,
           "Please:",
           `1. Rename it to ${server3} everywhere (code, .env.example and docs). ${NO_PUBLIC_PREFIX}`,
           "2. Move every use of it into server-side code (an API route, server action or edge function) and make the frontend call that instead.",
@@ -3439,7 +3762,7 @@ var envFiles = {
         title: committed ? `${f.path} is committed to git` : `${f.path} isn\u2019t ignored by git`,
         what: committed ? `Every key in this file (${filled.length} value${filled.length === 1 ? "" : "s"}) is in your git history${c.project.source === "github" ? " and public on GitHub" : ""}. Removing the file now doesn\u2019t remove it from history.` : "Your .gitignore doesn\u2019t cover this file, so the next \u201Cgit add .\u201D (which AI tools run all the time) will commit every key in it.",
         fix: committed ? ["Rotate every key in the file. Assume all of them are known.", "Run git rm --cached on the file and add .env* (with !.env.example) to .gitignore.", "Commit, then keep only an .env.example with names and no values."] : ["Add these lines to .gitignore: .env* and !.env.example", "Check git status shows the file as ignored before your next commit."],
-        prompt: committed ? `My ${code4(f.path)} file with real secrets is committed to git. Please run git rm --cached on it, add ".env*" and "!.env.example" to .gitignore, and create a .env.example with the same variable names but empty values. Don't print any of the values. I'll rotate the keys myself.` : `My ${code4(f.path)} file isn't covered by .gitignore. Please add ".env*" and "!.env.example" to .gitignore and create a .env.example with the same variable names but empty values. Don't print any of the values.`,
+        prompt: committed ? `My ${code5(f.path)} file with real secrets is committed to git. Please run git rm --cached on it, add ".env*" and "!.env.example" to .gitignore, and create a .env.example with the same variable names but empty values. Don't print any of the values. I'll rotate the keys myself.` : `My ${code5(f.path)} file isn't covered by .gitignore. Please add ".env*" and "!.env.example" to .gitignore and create a .env.example with the same variable names but empty values. Don't print any of the values.`,
         path: f.path
       });
     }
@@ -3492,7 +3815,7 @@ var databaseRules = {
               title: `Anyone can ${forWhat === "all" ? "change" : forWhat} rows in \u201C${table}\u201D`,
               what: `The policy ${name2} allows ${forWhat === "all" ? "every action" : forWhat} with a rule of \u201Ctrue\u201D, which means anyone, including people who aren\u2019t logged in, using the public key from your website.`,
               fix: ["Change the policy so it checks the user, for example using (auth.uid() = user_id).", "Allow writes only to logged-in users and only on their own rows."],
-              prompt: `In my Supabase migration ${at6(f.path, line)}, the policy ${name2} on the table "${table}" uses "true", so anyone can ${forWhat === "all" ? "insert, update and delete" : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
+              prompt: `In my Supabase migration ${at7(f.path, line)}, the policy ${name2} on the table "${table}" uses "true", so anyone can ${forWhat === "all" ? "insert, update and delete" : forWhat} rows. Please write a new migration that replaces it with policies that only let logged-in users change their own rows (for example using auth.uid() = user_id; check the table's columns for the right owner column). Keep reads working the way the app needs.`,
               path: f.path,
               line
             });
@@ -3503,7 +3826,7 @@ var databaseRules = {
               title: `Anyone can read every row in \u201C${table}\u201D`,
               what: `The policy ${name2} lets anyone read the whole table. That\u2019s fine for public content, but \u201C${table}\u201D sounds like it may hold personal data.`,
               fix: ["If the table holds private data, change the policy to using (auth.uid() = user_id) or similar.", "If the data is meant to be public, you can ignore this."],
-              prompt: `In my Supabase migration ${at6(f.path, line)}, the select policy ${name2} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
+              prompt: `In my Supabase migration ${at7(f.path, line)}, the select policy ${name2} on "${table}" uses "true", so anyone can read every row. If this table holds personal or private data, write a new migration that restricts reads to the row's owner (auth.uid() = user_id or the right owner column). If you think it should stay public, explain why.`,
               path: f.path,
               line
             });
@@ -3520,7 +3843,7 @@ var databaseRules = {
           title: `Row Level Security is ${disabled ? "turned off" : "not turned on"} for \u201C${table}\u201D`,
           what: `Your Supabase anon key is in your website (that part is normal). Without Row Level Security, that key lets anyone read, change and delete every row in \u201C${table}\u201D straight from their browser.`,
           fix: [`Add a migration with: alter table public.${table} enable row level security;`, "Then add policies that let users see and change only their own rows.", "Check Supabase \u2192 Database \u2192 Tables: every table should say \u201CRLS enabled\u201D."],
-          prompt: `In my Supabase project, the table "${table}" (created in ${at6(f.path, line)}) doesn't have Row Level Security enabled. Please write a new migration that runs "alter table public.${table} enable row level security;" and adds policies so logged-in users can only select, insert, update and delete their own rows (find the right owner column, like user_id). If some rows must be public, add a separate read-only policy for those and explain it.`,
+          prompt: `In my Supabase project, the table "${table}" (created in ${at7(f.path, line)}) doesn't have Row Level Security enabled. Please write a new migration that runs "alter table public.${table} enable row level security;" and adds policies so logged-in users can only select, insert, update and delete their own rows (find the right owner column, like user_id). If some rows must be public, add a separate read-only policy for those and explain it.`,
           path: f.path,
           line
         });
@@ -3541,7 +3864,7 @@ var databaseRules = {
           title: "Supabase admin (service role) key used in browser code",
           what: "The service role key skips every database rule. If browser code uses it, any visitor can take it and read or delete all your data.",
           fix: ["Use the anon or publishable key in the browser.", "Use the service role key only in server code, and rotate it if it was ever deployed."],
-          prompt: `${at6(f.path, line)} runs in the browser but uses the Supabase service role key. Please change the browser code to use the anon/publishable key with the user's session, and move anything that truly needs admin rights into a server-side API route or Supabase Edge Function that checks the user first. ${NO_PUBLIC_PREFIX}`,
+          prompt: `${at7(f.path, line)} runs in the browser but uses the Supabase service role key. Please change the browser code to use the anon/publishable key with the user's session, and move anything that truly needs admin rights into a server-side API route or Supabase Edge Function that checks the user first. ${NO_PUBLIC_PREFIX}`,
           path: f.path,
           line,
           excerpt: maskLine(f.lines[line - 1] ?? "", [])
@@ -3562,7 +3885,7 @@ var databaseRules = {
           title: `${which} rules let anyone ${testMode && !open ? "in until a date" : "read and write"}`,
           what: testMode && !open ? "These are Firebase \u201Ctest mode\u201D rules: until the date runs out, anyone can read and write all your data. After that, your app stops working." : "These rules allow everyone, including people who aren\u2019t logged in, to read and change your data using the config from your website.",
           fix: ["Write rules that require request.auth != null and check that the document belongs to the user.", "Test them in the Firebase console\u2019s Rules Playground before deploying."],
-          prompt: `My Firebase ${which} rules in ${at6(f.path, line)} ${testMode && !open ? 'are still the "test mode" rules with an expiry date' : "allow anyone to read and write"}. Please rewrite them so only logged-in users (request.auth != null) can read and write, and only their own documents (match the owner field to request.auth.uid). Look at how the app reads and writes data so nothing breaks, and keep truly public data read-only.`,
+          prompt: `My Firebase ${which} rules in ${at7(f.path, line)} ${testMode && !open ? 'are still the "test mode" rules with an expiry date' : "allow anyone to read and write"}. Please rewrite them so only logged-in users (request.auth != null) can read and write, and only their own documents (match the owner field to request.auth.uid). Look at how the app reads and writes data so nothing breaks, and keep truly public data read-only.`,
           path: f.path,
           line,
           excerpt: f.lines[line - 1]?.trim()
@@ -3622,7 +3945,7 @@ var apiAuth = {
         title: `${r.admin ? "Admin route" : "API route"} with no login check${url ? `: ${url}` : ""}`,
         what: `${url ? `Anyone can call ${url} directly` : "Anyone can call this directly"}, without using your website or logging in${does.length ? `, and it ${does.join(" and ")}` : ""}.${middleware ? ` Your ${middleware.path} may already protect it; if so, you can ignore this.` : ""}`,
         fix: ["At the top of each handler, get the logged-in user and return a 401 error if there isn\u2019t one.", r.ai ? "Add a rate limit per user so one account can\u2019t run up your bill." : "Check the user is allowed to change that specific record."],
-        prompt: `The ${url ? `API route ${url} in ` : "server code in "}${code4(r.f.path)} doesn't check who is calling it${does.length ? `, and it ${does.join(" and ")}` : ""}. Please add an authentication check at the start of every handler in this file using ${authName(c.stack)}: if there's no logged-in user, return a 401 response before doing anything else.${r.write ? " Also make sure users can only change their own records." : ""}${r.ai ? " Add a simple per-user rate limit too." : ""} If this route is meant to be public, tell me and add rate limiting instead.`,
+        prompt: `The ${url ? `API route ${url} in ` : "server code in "}${code5(r.f.path)} doesn't check who is calling it${does.length ? `, and it ${does.join(" and ")}` : ""}. Please add an authentication check at the start of every handler in this file using ${authName(c.stack)}: if there's no logged-in user, return a 401 response before doing anything else.${r.write ? " Also make sure users can only change their own records." : ""}${r.ai ? " Add a simple per-user rate limit too." : ""} If this route is meant to be public, tell me and add rate limiting instead.`,
         path: r.f.path,
         line,
         excerpt: line ? r.f.lines[line - 1]?.trim() : void 0
@@ -3652,7 +3975,7 @@ var webhooks = {
         title: stripe ? "Stripe webhook doesn\u2019t check the signature" : "Webhook doesn\u2019t check who sent it",
         what: stripe ? "Anyone can send a fake \u201Cpayment succeeded\u201D event to this URL and get your paid features for free, or trigger refunds and emails. Stripe signs every real event, but this code doesn\u2019t check it." : "This webhook accepts any request. Anyone who finds the URL can send fake events.",
         fix: stripe ? ["Read the raw request body and the stripe-signature header.", "Call stripe.webhooks.constructEvent(body, signature, STRIPE_WEBHOOK_SECRET) and return 400 if it throws.", "Get the webhook secret (whsec_\u2026) from the Stripe dashboard \u2192 Webhooks."] : ["Verify the signature header the provider sends, using their webhook secret.", "Reject requests that don\u2019t match with a 400 or 401."],
-        prompt: stripe ? `My Stripe webhook handler in ${code4(f.path)} doesn't verify the Stripe signature, so anyone can send fake events. Please verify every request with stripe.webhooks.constructEvent using the raw request body, the "stripe-signature" header and a server-only STRIPE_WEBHOOK_SECRET environment variable. Return a 400 response if verification fails, and make sure the framework doesn't parse the body before verification (for Next.js App Router, use await req.text()).` : `My webhook handler in ${code4(f.path)} accepts any request without checking a signature. Please add signature verification using the sender's documented method and a server-only webhook secret environment variable, and return 401 when it doesn't match.`,
+        prompt: stripe ? `My Stripe webhook handler in ${code5(f.path)} doesn't verify the Stripe signature, so anyone can send fake events. Please verify every request with stripe.webhooks.constructEvent using the raw request body, the "stripe-signature" header and a server-only STRIPE_WEBHOOK_SECRET environment variable. Return a 400 response if verification fails, and make sure the framework doesn't parse the body before verification (for Next.js App Router, use await req.text()).` : `My webhook handler in ${code5(f.path)} accepts any request without checking a signature. Please add signature verification using the sender's documented method and a server-only webhook secret environment variable, and return 401 when it doesn't match.`,
         path: f.path,
         line
       });
@@ -3679,7 +4002,7 @@ var aiCost = {
         title: inApp ? "AI API called straight from the app" : "AI API called straight from the browser",
         what: inApp ? "To call the AI provider from the app, your API key has to be inside the app. Anyone can download it from the store, pull the key out and use your account, and you get the bill." : "To call the AI provider from the browser, your API key has to be in the browser too. Anyone can take it and use your account, and you get the bill.",
         fix: inApp ? ["Create a backend function (Supabase Edge Function, Firebase Cloud Function or an API route) that calls the AI provider with a server-only key.", "Have the app call that function, and check the user is logged in and add a daily limit there.", "Rotate the key that was in the app: every installed copy has it. (Firebase AI Logic with App Check is another option made for apps.)"] : ["Create a server API route that calls the AI provider with a server-only key.", "Have the page call your route, and add a login check and rate limit to it.", "Rotate the key that was in the browser."],
-        prompt: inApp ? `${at6(f.path, line)} calls an AI provider directly from my mobile app, so the API key ships inside the app. Please move the AI call into a backend function (${c.stack.supabase ? "a Supabase Edge Function" : c.stack.firebase ? "a Firebase Cloud Function" : "a small server API route"}) that reads the key from a server-side secret, requires a logged-in user, and enforces a per-user daily limit; change the app to call that function instead, and remove the key from the app. I'll rotate the old key myself.` : `${at6(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
+        prompt: inApp ? `${at7(f.path, line)} calls an AI provider directly from my mobile app, so the API key ships inside the app. Please move the AI call into a backend function (${c.stack.supabase ? "a Supabase Edge Function" : c.stack.firebase ? "a Firebase Cloud Function" : "a small server API route"}) that reads the key from a server-side secret, requires a logged-in user, and enforces a per-user daily limit; change the app to call that function instead, and remove the key from the app. I'll rotate the old key myself.` : `${at7(f.path, line)} calls an AI provider directly from the browser, which exposes my API key. Please move the AI call into a server-side API route that reads the key from a server-only environment variable, require a logged-in user there, add a simple per-user rate limit, and change the frontend to call my route instead. Remove dangerouslyAllowBrowser if it's set. ${NO_PUBLIC_PREFIX}`,
         path: f.path,
         line,
         excerpt: f.lines[line - 1]?.trim()
@@ -3694,7 +4017,7 @@ var aiCost = {
         title: `No rate limit on an AI route${url ? `: ${url}` : ""}`,
         what: "Users have to log in, but nothing stops one account (or a script using it) from calling this thousands of times. Each call costs you money.",
         fix: ["Add a per-user limit, for example 20 requests a minute and a daily cap.", "Set a monthly spending limit in your AI provider\u2019s dashboard as a safety net."],
-        prompt: `The AI route in ${code4(r.f.path)} has no rate limit. Please add a per-user rate limit (for example 20 requests per minute and a daily cap) using what fits this project (Upstash Ratelimit if we use Redis/Vercel, otherwise a small database-backed counter), and return a 429 response with a friendly message when the limit is hit. Also set max_tokens on the AI call if it isn't set.`,
+        prompt: `The AI route in ${code5(r.f.path)} has no rate limit. Please add a per-user rate limit (for example 20 requests per minute and a daily cap) using what fits this project (Upstash Ratelimit if we use Redis/Vercel, otherwise a small database-backed counter), and return a 429 response with a friendly message when the limit is hit. Also set max_tokens on the AI call if it isn't set.`,
         path: r.f.path,
         line: r.ai
       });
@@ -3720,7 +4043,7 @@ var injection = {
             title: "SQL query built by gluing text together",
             what: "If any part of this comes from a user (a search box, a URL, a form), they can type SQL that reads or deletes your whole database. This is called SQL injection.",
             fix: ["Use query parameters ($1, ?, or your library\u2019s tagged template) instead of putting values into the SQL text."],
-            prompt: `${at6(f.path, line)} builds a SQL query by inserting values into the SQL string, which allows SQL injection. Please rewrite it (and any similar queries in that file) to use parameterized queries with this project's database library, without changing what the query returns.`,
+            prompt: `${at7(f.path, line)} builds a SQL query by inserting values into the SQL string, which allows SQL injection. Please rewrite it (and any similar queries in that file) to use parameterized queries with this project's database library, without changing what the query returns.`,
             path: f.path,
             line,
             excerpt: text.trim().slice(0, 160)
@@ -3733,7 +4056,7 @@ var injection = {
             title: "Puts raw HTML on the page",
             what: "If this HTML can contain anything a user wrote (a name, a comment, an AI answer), they can add a script that runs for everyone who views it and steals their session.",
             fix: ["Show it as text instead, or clean it with DOMPurify before inserting it."],
-            prompt: `${at6(f.path, line)} inserts raw HTML into the page. If the content can come from users or an AI model, please sanitize it with DOMPurify before rendering (or render it as plain text / with a Markdown renderer that escapes HTML). Keep the current look.`,
+            prompt: `${at7(f.path, line)} inserts raw HTML into the page. If the content can come from users or an AI model, please sanitize it with DOMPurify before rendering (or render it as plain text / with a Markdown renderer that escapes HTML). Keep the current look.`,
             path: f.path,
             line,
             excerpt: text.trim().slice(0, 160)
@@ -3757,21 +4080,21 @@ var authBasics = {
         const line = i + 1;
         const push = (severity, title, what, fix, prompt, excerpt = text.trim().slice(0, 160)) => out.push({ check: "auth-basics", severity, title, what, fix, prompt, path: f.path, line, excerpt });
         if (/algorithms?\s*[:=]\s*\[?\s*["']none["']/i.test(text)) {
-          push("critical", "Login tokens accept \u201Cno signature\u201D", "With the \u201Cnone\u201D algorithm, anyone can make a token that says they\u2019re any user, including an admin.", ['Remove "none" and allow only the algorithm you sign with (for example HS256 or RS256).'], `${at6(f.path, line)} allows the JWT "none" algorithm. Please restrict verification to the single algorithm we sign with.`);
+          push("critical", "Login tokens accept \u201Cno signature\u201D", "With the \u201Cnone\u201D algorithm, anyone can make a token that says they\u2019re any user, including an admin.", ['Remove "none" and allow only the algorithm you sign with (for example HS256 or RS256).'], `${at7(f.path, line)} allows the JWT "none" algorithm. Please restrict verification to the single algorithm we sign with.`);
         } else if (/\bjwt\.decode\(/.test(text) && !hasVerify) {
-          push("high", "Login token read without checking it", "jwt.decode only reads the token, it doesn\u2019t check the signature. Anyone can write their own token and be treated as any user.", ["Use jwt.verify with your secret instead of jwt.decode."], `${at6(f.path, line)} uses jwt.decode to read a login token without verifying it. Please switch to jwt.verify (or the verify function of our auth library) with the server-only secret, and reject the request with 401 if verification fails.`);
+          push("high", "Login token read without checking it", "jwt.decode only reads the token, it doesn\u2019t check the signature. Anyone can write their own token and be treated as any user.", ["Use jwt.verify with your secret instead of jwt.decode."], `${at7(f.path, line)} uses jwt.decode to read a login token without verifying it. Please switch to jwt.verify (or the verify function of our auth library) with the server-only secret, and reject the request with 401 if verification fails.`);
         }
         if (/jwt\.(sign|verify)\([^)]*,\s*["'][^"']{1,64}["']/.test(text)) {
-          push("high", "Login tokens signed with a secret written in the code", "Anyone who sees this code can sign their own tokens and log in as anyone.", ["Generate a long random secret, store it in JWT_SECRET on the server, and read it from the environment.", "Changing it will log everyone out once."], `${at6(f.path, line)} signs or verifies JWTs with a secret written in the code. Please read it from a server-only JWT_SECRET environment variable instead and add JWT_SECRET= to .env.example. Don't print the old value.`, maskLine(text, [/["']([^"']{1,64})["']/.exec(text.slice(text.indexOf("jwt.")))?.[1] ?? ""]));
+          push("high", "Login tokens signed with a secret written in the code", "Anyone who sees this code can sign their own tokens and log in as anyone.", ["Generate a long random secret, store it in JWT_SECRET on the server, and read it from the environment.", "Changing it will log everyone out once."], `${at7(f.path, line)} signs or verifies JWTs with a secret written in the code. Please read it from a server-only JWT_SECRET environment variable instead and add JWT_SECRET= to .env.example. Don't print the old value.`, maskLine(text, [/["']([^"']{1,64})["']/.exec(text.slice(text.indexOf("jwt.")))?.[1] ?? ""]));
         }
         if (/pass(word)?/i.test(text) && /createHash\(\s*["'](md5|sha1|sha256|sha512)["']\)|hashlib\.(md5|sha1|sha256|sha512)|\bmd5\(|\bsha1\(/.test(text)) {
-          push("high", "Passwords hashed with a fast hash", "MD5 and SHA hashes can be cracked by the billion per second. If your database leaks, most passwords are recovered.", ["Use bcrypt, scrypt or argon2 for passwords (or let your auth provider handle them)."], `${at6(f.path, line)} hashes passwords with a fast hash. Please switch to bcrypt (or argon2) and make existing users' passwords upgrade on their next successful login.`);
+          push("high", "Passwords hashed with a fast hash", "MD5 and SHA hashes can be cracked by the billion per second. If your database leaks, most passwords are recovered.", ["Use bcrypt, scrypt or argon2 for passwords (or let your auth provider handle them)."], `${at7(f.path, line)} hashes passwords with a fast hash. Please switch to bcrypt (or argon2) and make existing users' passwords upgrade on their next successful login.`);
         }
         if (/\b(password|passwd|pass|pwd|adminPass\w*)\s*={2,3}\s*["'][^"']{2,}["']/i.test(text) || /["'][^"']{2,}["']\s*={2,3}\s*(password|passwd|pwd)\b/i.test(text)) {
-          push("high", "Password written in the code", `Anyone who can see this ${f.side === "client" ? "page\u2019s JavaScript (that\u2019s everyone)" : "code"} knows the password.`, ["Use a real login (your auth provider) instead of comparing to a fixed password."], `${at6(f.path, line)} compares against a password written in the code. Please replace it with a proper login check using ${authName(c.stack)}, done on the server.`, maskLine(text, [/["']([^"']{2,})["']/.exec(text)?.[1] ?? ""]));
+          push("high", "Password written in the code", `Anyone who can see this ${f.side === "client" ? "page\u2019s JavaScript (that\u2019s everyone)" : "code"} knows the password.`, ["Use a real login (your auth provider) instead of comparing to a fixed password."], `${at7(f.path, line)} compares against a password written in the code. Please replace it with a proper login check using ${authName(c.stack)}, done on the server.`, maskLine(text, [/["']([^"']{2,})["']/.exec(text)?.[1] ?? ""]));
         }
         if (f.side === "client" && (/\b(isAdmin|is_admin|role|user\??\.role)\s*={2,3}\s*["'](admin|owner|superuser|staff)["']/.test(text) || /\b(email|user\??\.email)\s*={2,3}\s*["'][^"'\s]+@[^"'\s]+["']/.test(text))) {
-          push("medium", "Admin check done only in the browser", "Hiding admin buttons in the browser is fine, but if the server doesn\u2019t check too, anyone can call the admin actions directly or flip this check in the developer tools.", ["Make sure every admin API route checks the user\u2019s role on the server."], `${at6(f.path, line)} decides who is an admin in browser code. Please make sure every admin action is also checked on the server (in the API route or database rules), using a role stored on the server, not an email written in the code.`);
+          push("medium", "Admin check done only in the browser", "Hiding admin buttons in the browser is fine, but if the server doesn\u2019t check too, anyone can call the admin actions directly or flip this check in the developer tools.", ["Make sure every admin API route checks the user\u2019s role on the server."], `${at7(f.path, line)} decides who is an admin in browser code. Please make sure every admin action is also checked on the server (in the API route or database rules), using a role stored on the server, not an email written in the code.`);
         }
       });
     }
@@ -3791,16 +4114,16 @@ var config = {
         const line = i + 1;
         const push = (severity, title, what, fix, prompt) => out.push({ check: "config", severity, title, what, fix, prompt, path: f.path, line, excerpt: text.trim().slice(0, 160) });
         if (/settings\.py$|settings\/(base|prod|production)\.py$/.test(f.path) && !devFile && /^\s*DEBUG\s*=\s*True\b/.test(text)) {
-          push("high", "Django debug mode is on", "Debug pages show your code, settings and sometimes secrets to anyone who triggers an error.", ["Set DEBUG from an environment variable and make it False in production."], `${at6(f.path, line)} sets DEBUG = True. Please read it from an environment variable (default False) so production never runs in debug mode, and make sure ALLOWED_HOSTS is set.`);
+          push("high", "Django debug mode is on", "Debug pages show your code, settings and sometimes secrets to anyone who triggers an error.", ["Set DEBUG from an environment variable and make it False in production."], `${at7(f.path, line)} sets DEBUG = True. Please read it from an environment variable (default False) so production never runs in debug mode, and make sure ALLOWED_HOSTS is set.`);
         }
         if (/\.run\([^)]*debug\s*=\s*True/.test(text) && !devFile) {
-          push("medium", "Flask debug mode is on", "The Flask debugger lets anyone who sees an error page run code on your server.", ["Turn debug off in production, for example with an environment variable."], `${at6(f.path, line)} runs Flask with debug=True. Please only enable debug when an environment variable like FLASK_DEBUG is set, and never in production.`);
+          push("medium", "Flask debug mode is on", "The Flask debugger lets anyone who sees an error page run code on your server.", ["Turn debug off in production, for example with an environment variable."], `${at7(f.path, line)} runs Flask with debug=True. Please only enable debug when an environment variable like FLASK_DEBUG is set, and never in production.`);
         }
         if (/rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*[=:]\s*["']?0|verify\s*=\s*False\b|InsecureSkipVerify\s*:\s*true/.test(text) && !devFile) {
-          push("medium", "HTTPS certificate checks turned off", "Your server will trust anyone pretending to be the service it\u2019s talking to, so traffic (including keys) can be read or changed.", ["Remove the setting. If a certificate error made you add it, fix the certificate or add the right CA instead."], `${at6(f.path, line)} turns off HTTPS certificate verification. Please remove that and, if there was a certificate error, fix it properly (for example by providing the right CA certificate).`);
+          push("medium", "HTTPS certificate checks turned off", "Your server will trust anyone pretending to be the service it\u2019s talking to, so traffic (including keys) can be read or changed.", ["Remove the setting. If a certificate error made you add it, fix the certificate or add the right CA instead."], `${at7(f.path, line)} turns off HTTPS certificate verification. Please remove that and, if there was a certificate error, fix it properly (for example by providing the right CA certificate).`);
         }
         if (/productionBrowserSourceMaps\s*:\s*true/.test(text)) {
-          push("low", "Source maps are public", "Anyone can read your original, unminified frontend code. Not dangerous by itself, but it makes other problems easier to find.", ["Turn off productionBrowserSourceMaps unless you need it."], `${at6(f.path, line)} publishes source maps in production. Please turn that off unless we need it for error tracking (in that case, upload them to the error tracker instead).`);
+          push("low", "Source maps are public", "Anyone can read your original, unminified frontend code. Not dangerous by itself, but it makes other problems easier to find.", ["Turn off productionBrowserSourceMaps unless you need it."], `${at7(f.path, line)} publishes source maps in production. Please turn that off unless we need it for error tracking (in that case, upload them to the error tracker instead).`);
         }
       });
       const wildcard = firstLine3(f, /Access-Control-Allow-Origin["']?\s*[,:]\s*["']\*["']|origin\s*:\s*(["']\*["']|true)\b/);
@@ -3811,7 +4134,7 @@ var config = {
           title: "Any website can make logged-in requests to your API",
           what: "CORS is set to allow every origin with credentials. A malicious site can make requests as your logged-in users and read the answers.",
           fix: ["Replace the wildcard with a list of your own domains."],
-          prompt: `${at6(f.path, wildcard)} allows CORS from any origin together with credentials. Please restrict the allowed origins to our own domains (read them from an environment variable, with localhost allowed in development).`,
+          prompt: `${at7(f.path, wildcard)} allows CORS from any origin together with credentials. Please restrict the allowed origins to our own domains (read them from an environment variable, with localhost allowed in development).`,
           path: f.path,
           line: wildcard,
           excerpt: f.lines[wildcard - 1]?.trim()
@@ -3837,7 +4160,7 @@ var dataFiles = {
           title: `Private file in a public folder: ${f.path}`,
           what: "Everything in this folder is served to anyone who asks for it by URL. This kind of file usually holds data or secrets.",
           fix: ["Move the file out of the public folder (or delete it), then redeploy.", "If it held secrets or user data, treat them as leaked."],
-          prompt: `The file ${code4(f.path)} is inside a public folder, so anyone can download it from my site. Please move it out of the public folder (or delete it if it's not needed), update anything that referenced it, and add a .gitignore rule so it can't come back.`,
+          prompt: `The file ${code5(f.path)} is inside a public folder, so anyone can download it from my site. Please move it out of the public folder (or delete it if it's not needed), update anything that referenced it, and add a .gitignore rule so it can't come back.`,
           path: f.path
         });
         continue;
@@ -3850,7 +4173,7 @@ var dataFiles = {
           title: `Private key file: ${f.path}`,
           what: committed(f) ? "This private key is committed to git. Anyone with the repo can impersonate your server or app." : "Private keys in the project folder end up committed sooner or later.",
           fix: ["Remove it from the project and from git (git rm --cached), add it to .gitignore, and create a new key."],
-          prompt: `${code4(f.path)} is a private key inside my project. Please remove it from git tracking, add a .gitignore rule for it, and change the code to load the key from an environment variable or a secret file outside the repo.`,
+          prompt: `${code5(f.path)} is a private key inside my project. Please remove it from git tracking, add a .gitignore rule for it, and change the code to load the key from an environment variable or a secret file outside the repo.`,
           path: f.path
         });
         continue;
@@ -3862,7 +4185,7 @@ var dataFiles = {
           title: `Database file in the project: ${f.path}`,
           what: committed(f) ? "A copy of a database is committed to git. If it has real user data, everyone with the repo has it." : "A database file is in your project folder. Make sure it isn\u2019t committed or deployed.",
           fix: ["Add it to .gitignore and remove it from git with git rm --cached.", "Use seed scripts with fake data for development instead."],
-          prompt: `${code4(f.path)} is a database file inside my project. Please add a .gitignore rule for it, remove it from git tracking (keep the local file), and if the app needs sample data, create a seed script with fake data instead.`,
+          prompt: `${code5(f.path)} is a database file inside my project. Please add a .gitignore rule for it, remove it from git tracking (keep the local file), and if the app needs sample data, create a seed script with fake data instead.`,
           path: f.path
         });
         continue;
@@ -3874,7 +4197,7 @@ var dataFiles = {
           title: `Database dump with email addresses: ${f.path}`,
           what: "This looks like an export of real data, including email addresses. In git, it stays there forever.",
           fix: ["Remove it from the project and from git history.", "Use a seed file with made-up data instead."],
-          prompt: `${code4(f.path)} looks like a database dump with real email addresses. Please remove it from git tracking, add a .gitignore rule for *.dump/*.sql backups, and create a small seed file with fake data if the app needs one.`,
+          prompt: `${code5(f.path)} looks like a database dump with real email addresses. Please remove it from git tracking, add a .gitignore rule for *.dump/*.sql backups, and create a small seed file with fake data if the app needs one.`,
           path: f.path
         });
       }
@@ -3882,7 +4205,7 @@ var dataFiles = {
     return out;
   }
 };
-var CHECKS = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, mobile, config, dataFiles];
+var CHECKS = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, mobile, config, dataFiles, agent];
 
 // src/core/ship/confidence.ts
 var BY_CHECK = {
@@ -3905,7 +4228,8 @@ var BY_CHECK = {
   "auth-basics": "likely",
   config: "likely",
   "data-files": "sure",
-  "live-site": "sure"
+  "live-site": "sure",
+  agent: "likely"
 };
 var BY_TITLE = [
   ["secrets", /^Possible secret|looks like a password|hard-coded/i, "likely"],
@@ -4281,14 +4605,14 @@ function make2(key2, title, kind, files) {
 function groupAreas(r) {
   const files = r.files.filter((f) => f.noise !== "ignored");
   const special = /* @__PURE__ */ new Map();
-  const code5 = [];
+  const code6 = [];
   for (const f of files) {
     const k = specialKind(f);
     if (k) special.set(k, [...special.get(k) ?? [], f]);
-    else code5.push(f);
+    else code6.push(f);
   }
   const codeStem = /* @__PURE__ */ new Map();
-  for (const f of code5) if (f.kind !== "test") codeStem.set(stemOf(f.file.path), f);
+  for (const f of code6) if (f.kind !== "test") codeStem.set(stemOf(f.file.path), f);
   const home = (f, depth) => {
     const twin = f.kind === "test" ? codeStem.get(stemOf(f.file.path)) : void 0;
     return areaKey((twin ?? f).file.path, depth);
@@ -4298,8 +4622,8 @@ function groupAreas(r) {
     for (const f of list2) m.set(home(f, depth), [...m.get(home(f, depth)) ?? [], f]);
     return m;
   };
-  let groups = groupBy(code5, 1);
-  const allLines = code5.reduce((s, f) => s + changed(f), 0);
+  let groups = groupBy(code6, 1);
+  const allLines = code6.reduce((s, f) => s + changed(f), 0);
   for (const [key2, list2] of [...groups]) {
     const lines = list2.reduce((s, f) => s + changed(f), 0);
     if (list2.length < 4 || lines * 2 < allLines) continue;
@@ -4393,9 +4717,9 @@ function areaLine(files) {
 }
 function describeChanges(r, o2 = {}) {
   const areas = groupAreas(r);
-  const code5 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a2.level] || b.lines - a2.lines);
+  const code6 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a2.level] || b.lines - a2.lines);
   const out = [];
-  const names = code5.map((a2) => a2.title);
+  const names = code6.map((a2) => a2.title);
   out.push(
     "## Why",
     "",
@@ -4406,7 +4730,7 @@ function describeChanges(r, o2 = {}) {
     names.length ? `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}) in ${names.length === 1 ? `\`${names[0]}\`` : `${names.length} areas`}.` : `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}).`,
     ""
   );
-  for (const a2 of code5.slice(0, 8)) {
+  for (const a2 of code6.slice(0, 8)) {
     const src = a2.files.filter((f) => f.kind !== "test");
     const tests2 = a2.files.filter((f) => f.kind === "test");
     const line = areaLine(src.length ? src : a2.files);
@@ -4417,7 +4741,7 @@ function describeChanges(r, o2 = {}) {
     }
     out.push(`- **${a2.title}**: ${line}${src.length && tests2.length ? ` (with ${plural2(tests2.length, "test file")})` : ""}.`);
   }
-  if (code5.length > 8) out.push(`- \u2026and small changes in ${list(code5.slice(8).map((a2) => a2.title), 5).replace(/`/g, "")}.`);
+  if (code6.length > 8) out.push(`- \u2026and small changes in ${list(code6.slice(8).map((a2) => a2.title), 5).replace(/`/g, "")}.`);
   const docs = areas.find((a2) => a2.kind === "docs");
   if (docs) out.push(`- **Docs**: ${areaLine(docs.files)}.`);
   const config2 = areas.find((a2) => a2.kind === "config");
@@ -4473,11 +4797,11 @@ var fmt = (n) => n.toLocaleString("en-US");
 function planSplit(r) {
   let areas = groupAreas(r);
   const reviewLines = r.files.filter((f) => f.level !== "skip").reduce((s, f) => s + f.file.additions + f.file.deletions, 0);
-  const code5 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => b.lines - a2.lines);
-  const room = MAX_PARTS - (areas.length - code5.length);
-  if (code5.length > Math.max(1, room)) {
-    const keep = code5.slice(0, Math.max(1, room - 1));
-    const rest = code5.slice(keep.length);
+  const code6 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => b.lines - a2.lines);
+  const room = MAX_PARTS - (areas.length - code6.length);
+  if (code6.length > Math.max(1, room)) {
+    const keep = code6.slice(0, Math.max(1, room - 1));
+    const rest = code6.slice(keep.length);
     const files = rest.flatMap((a2) => a2.files);
     const merged = { key: "other", title: "Smaller changes", kind: "code", files, lines: rest.reduce((s, a2) => s + a2.lines, 0), level: rest.map((a2) => a2.level).sort((x, y) => rank(y) - rank(x))[0] ?? "low" };
     areas = [...areas.filter((a2) => a2.kind !== "code"), ...keep, merged];
@@ -4805,7 +5129,7 @@ function money2(n) {
 var JS3 = /\.(m?[jt]sx?|c[jt]s)$/;
 var UI = /\.([jt]sx|vue|svelte|astro)$/;
 var lineAt4 = (text, index) => text.slice(0, index).split("\n").length;
-var at7 = (path, line) => line ? `${path} (line ${line})` : path;
+var at8 = (path, line) => line ? `${path} (line ${line})` : path;
 var firstLine4 = (f, re) => {
   const i = f.lines.findIndex((l) => re.test(l));
   return i < 0 ? void 0 : i + 1;
@@ -4825,7 +5149,7 @@ function idempotency(f, out) {
         title: `A retry can create two ${what === "refunds" ? "refunds" : what === "subscriptions" ? "subscriptions" : "charges"}`,
         what: `This calls Stripe's ${what}.create without an idempotency key. If the request is sent twice (a double tap, a phone that retries on a bad connection, your own retry code), Stripe does it twice.`,
         fix: ["Pass an idempotency key as the second argument: { idempotencyKey: orderId } (or another id that is the same for the same purchase).", "Use the order or cart id, not a random value made on each request."],
-        prompt: `In ${at7(f.path, line)} the Stripe ${what}.create call has no idempotency key, so a repeated request makes a second one. Add { idempotencyKey } as the second argument, built from an id that stays the same for the same purchase (the order id, or the cart id plus the user id). Don't use a new random value per request.`,
+        prompt: `In ${at8(f.path, line)} the Stripe ${what}.create call has no idempotency key, so a repeated request makes a second one. Add { idempotencyKey } as the second argument, built from an id that stays the same for the same purchase (the order id, or the cart id plus the user id). Don't use a new random value per request.`,
         confidence: "sure"
       })
     );
@@ -4842,7 +5166,7 @@ function doubleTap(f, out) {
       title: "The pay button can be tapped twice",
       what: "Nothing turns this button off while the request is running. On a slow connection people tap again, and each tap starts another checkout or order.",
       fix: ['Keep a "loading" state: set it when the request starts, and disable the button (disabled={loading}) until it finishes.', 'Show that it is working ("Opening checkout\u2026").', "On the server, make the same order only once (an idempotency key, or a unique order id)."],
-      prompt: `In ${at7(f.path, line)} the button that starts a payment or order stays clickable while its request runs, so a double tap sends it twice. Add a loading state that disables the button and shows progress until the request finishes (and re-enables it if it fails), and make the server side idempotent so a repeated request doesn't create a second order or charge.`
+      prompt: `In ${at8(f.path, line)} the button that starts a payment or order stays clickable while its request runs, so a double tap sends it twice. Add a loading state that disables the button and shows progress until the request finishes (and re-enables it if it fails), and make the server side idempotent so a repeated request doesn't create a second order or charge.`
     })
   );
 }
@@ -4859,7 +5183,7 @@ function webhookTwice(f, out) {
       title: "A repeated webhook adds things twice",
       what: `Stripe sends a webhook again when your server is slow to answer or answers with an error, and sometimes just twice. This handler adds credits or rows every time it runs, with nothing that remembers it already handled ${ev[1]}, so customers can get double credits or double orders.`,
       fix: ["Save event.id in a table with a unique constraint, and stop if it\u2019s already there.", "Or make the change idempotent: set the plan or upsert on the session id instead of adding to a number."],
-      prompt: `${at7(f.path, line)} handles the Stripe event ${ev[1]} by adding credits or inserting rows, but it doesn't check whether it already handled this event, and Stripe can deliver the same event more than once. Record each event.id in a table with a unique constraint (skip the event if the insert conflicts), or make the change idempotent (an upsert keyed on the checkout session id). Return 200 quickly after that.`
+      prompt: `${at8(f.path, line)} handles the Stripe event ${ev[1]} by adding credits or inserting rows, but it doesn't check whether it already handled this event, and Stripe can deliver the same event more than once. Record each event.id in a table with a unique constraint (skip the event if the insert conflicts), or make the change idempotent (an upsert keyed on the checkout session id). Return 200 quickly after that.`
     })
   );
 }
@@ -4872,7 +5196,7 @@ function timeLimit(f, out) {
       title: "A slow AI answer can hit the time limit",
       what: "This route waits for the whole AI answer before it replies. Big models can take 20 to 60 seconds on long answers, and serverless hosts stop a request after a time limit that depends on your host and plan. The user sees nothing until then, and on a phone that goes to sleep the answer is lost.",
       fix: ["Stream the answer (stream: true, or streamText in the AI SDK), so words show up right away.", "Or set the route\u2019s time limit on purpose (export const maxDuration = 60 in Next.js) and show progress in the page.", "Set max_tokens so one answer can\u2019t run on forever."],
-      prompt: `${at7(f.path, line)} waits for the full AI response before replying, which can be slow enough to hit the hosting time limit and leaves users staring at nothing. Change it to stream the response to the browser (for example stream: true with the OpenAI SDK, or streamText with the Vercel AI SDK), update the page to show text as it arrives, set max_tokens, and set the route's maxDuration explicitly.`,
+      prompt: `${at8(f.path, line)} waits for the full AI response before replying, which can be slow enough to hit the hosting time limit and leaves users staring at nothing. Change it to stream the response to the browser (for example stream: true with the OpenAI SDK, or streamText with the Vercel AI SDK), update the page to show text as it arrives, set max_tokens, and set the route's maxDuration explicitly.`,
       confidence: "maybe"
     })
   );
@@ -4887,7 +5211,7 @@ function noTimeout(f, out) {
       title: "Waits forever if another service is slow",
       what: "This route calls another service with no timeout. If that service hangs, your route hangs too, until the host gives up, and every user who hits it waits with it.",
       fix: ["Add a timeout: fetch(url, { signal: AbortSignal.timeout(10_000) }).", "Catch the timeout and return a clear error, so the page can say \u201Ctry again\u201D."],
-      prompt: `${at7(f.path, line)} calls an external service with no timeout. Add a timeout to the request (for fetch: { signal: AbortSignal.timeout(10000) }), catch the timeout error and return a clear error response, and make sure the page shows a friendly "try again" message.`
+      prompt: `${at8(f.path, line)} calls an external service with no timeout. Add a timeout to the request (for fetch: { signal: AbortSignal.timeout(10000) }), catch the timeout error and return a clear error response, and make sure the page shows a friendly "try again" message.`
     })
   );
 }
@@ -4903,7 +5227,7 @@ function noErrors(f, out) {
       title: "A bad connection breaks this page",
       what: "This page asks the server for something but never checks if it worked. On a train, in a lift or with weak signal the request fails, and the page spins forever, shows nothing, or crashes, with no message and no way to try again.",
       fix: ["Wrap the request in try/catch and check res.ok.", "Show an error with a \u201CTry again\u201D button, and keep what the user typed.", "Or use a data library (React Query, SWR) that handles errors and retries."],
-      prompt: `In ${at7(f.path, line)} a fetch has no error handling: it doesn't check res.ok and doesn't catch network errors. Add a try/catch, check res.ok, show a clear error message with a "Try again" button, keep the user's input when it fails, and turn off any loading state in a finally block.`
+      prompt: `In ${at8(f.path, line)} a fetch has no error handling: it doesn't check res.ok and doesn't catch network errors. Add a try/catch, check res.ok, show a clear error message with a "Try again" button, keep the user's input when it fails, and turn off any loading state in a finally block.`
     })
   );
 }
@@ -4919,7 +5243,7 @@ function effectRace(f, out) {
         title: "An old answer can replace a newer one",
         what: "This effect loads data when something changes, but doesn\u2019t cancel the previous request. On a slow network, if the user switches quickly, the older answer can arrive last and the page shows the wrong data.",
         fix: ["Use an AbortController and abort it in the cleanup function.", "Or keep an \u201Cignore\u201D flag that the cleanup sets, and skip setState when it is set.", "Or use React Query / SWR, which handle this."],
-        prompt: `In ${at7(f.path, line)} a useEffect fetches data when its dependencies change but doesn't cancel the previous request, so on a slow network responses can arrive out of order. Add an AbortController (pass its signal to the request and abort it in the cleanup), or an ignore flag set in the cleanup that skips the state update.`
+        prompt: `In ${at8(f.path, line)} a useEffect fetches data when its dependencies change but doesn't cancel the previous request, so on a slow network responses can arrive out of order. Add an AbortController (pass its signal to the request and abort it in the cleanup), or an ignore flag set in the cleanup that skips the state update.`
       })
     );
     return;
@@ -4940,7 +5264,7 @@ function floating(f, out) {
         title: "This work may silently not happen",
         what: "This line starts a database write, email or request but doesn\u2019t wait for it. On serverless hosts (Vercel, Netlify, Cloudflare) the function can be stopped as soon as the response is sent, so sometimes the write or email just never happens, and nothing shows an error.",
         fix: ["Put await in front of it.", "If it must run after the response, use your host\u2019s after() or waitUntil()."],
-        prompt: `${at7(f.path, line)} starts a write, email or request without awaiting it inside a serverless handler, so it can be cut off when the response is sent. Await it (and handle its error), or use the platform's after()/waitUntil() if it must run after the response.`,
+        prompt: `${at8(f.path, line)} starts a write, email or request without awaiting it inside a serverless handler, so it can be cut off when the response is sent. Await it (and handle its error), or use the platform's after()/waitUntil() if it must run after the response.`,
         confidence: "likely"
       })
     );

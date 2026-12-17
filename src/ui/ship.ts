@@ -34,6 +34,7 @@ const ABOUT: [string, string][] = [
   ['Data in the wrong place', 'Database files, dumps and private keys in the repo or in a public folder.'],
   ['Python apps', 'Django, Flask and FastAPI: hard-coded secret keys, open CORS, views left on AllowAny, and user input passed to eval, pickle, the shell or a template.'],
   ['Phone apps', 'Flutter, React Native and native apps: keys and .env files packed into the app, HTTPS checks turned off, logins in plain storage, purchases unlocked without checking, exported components.'],
+  ['What your AI agent can break', 'Claude Code, Cursor and Codex settings: database, cloud and payment tools with full access, “run anything without asking”, live keys the agent can read, and reset scripts aimed at your live database.'],
   ['Ready for the stores?', 'Apps: com.example IDs, debug-signed releases, Google Play’s API level, no account deletion, no Sign in with Apple, missing iOS permission messages and privacy manifest.'],
   ['Ready to launch?', 'A real page title, a link preview image, a privacy policy, a 404 page, error tracking and the rest of what people notice in the first minute.'],
 ];

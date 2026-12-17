@@ -11,6 +11,7 @@ import { brute, idor, massAssign, money, promptInjection, uploads } from './atta
 import { nextjs, stripeFulfil, supabase, tricks } from './stack.js';
 import { python, pyRouteUrl } from './python.js';
 import { mobile } from './mobile.js';
+import { agent } from './agent.js';
 import { GENERIC_SECRET, JWT, type KeyKind, findKeys, jwtRole, looksRandom, maskLine } from './secrets.js';
 
 export interface Scanned {
@@ -781,6 +782,6 @@ const dataFiles: Check = {
   },
 };
 
-export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, mobile, config, dataFiles];
+export const CHECKS: Check[] = [secrets, publicEnv, envFiles, databaseRules, supabase, apiAuth, nextjs, idor, webhooks, stripeFulfil, money, massAssign, brute, aiCost, promptInjection, bills, packages, injection, uploads, authBasics, tricks, python, mobile, config, dataFiles, agent];
 
 export { isDocs, isTest };
