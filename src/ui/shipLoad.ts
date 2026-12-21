@@ -82,8 +82,10 @@ export function parseRepo(url: string): { owner: string; repo: string; ref?: str
 /** Order files so the ones that matter most are read first if we hit the limit. */
 function priority(path: string): number {
   if (/(^|\/)(\.env[\w.-]*|package\.json|firestore\.rules|storage\.rules|database\.rules\.json|\.gitignore)$/.test(path)) return 0;
+  // What a phone app is made of: its manifests, packages and settings.
+  if (/(^|\/)(pubspec\.yaml|Info\.plist|PrivacyInfo\.xcprivacy|app\.json|app\.config\.[jt]s)$|(^|\/)src\/main\/AndroidManifest\.xml$|(^|\/)app\/build\.gradle(\.kts)?$/.test(path)) return 0;
   if (/\.sql$|(^|\/)(api|server|supabase|functions|routes)\//.test(path)) return 1;
-  if (/\.(m?[jt]sx?|py|vue|svelte)$/.test(path)) return 2;
+  if (/\.(m?[jt]sx?|py|vue|svelte|dart|kt|swift)$/.test(path)) return 2;
   return 3;
 }
 
@@ -124,5 +126,7 @@ export async function fromGitHub(url: string, progress: Progress): Promise<Proje
   };
   await Promise.all(Array.from({ length: 12 }, worker));
   files.sort((a, b) => a.path.localeCompare(b.path));
-  return finish(info.full_name, files, 'github');
+  const project = finish(info.full_name, files, 'github');
+  if (blobs.length > pick.length || data.truncated) project.partial = { read: pick.length, total: blobs.length };
+  return project;
 }

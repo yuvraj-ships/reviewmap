@@ -174,6 +174,31 @@ For phone apps, `npx reviewmap ready` checks what Google Play and App Review rej
 
 The [launch check page](https://yuvraj-ships.github.io/reviewmap/#/ship) has a Flutter example report next to the web one.
 
+### Why was my app rejected?
+
+App Review or Google Play said no, and the message is hard to read. Open
+[Why was my app rejected?](https://yuvraj-ships.github.io/reviewmap/#/rejected), paste the message and add your app's
+folder or public GitHub link. For each point you get:
+
+- **what it means** in plain words, with a link to the official page
+- **where it comes from**: *Found in your code*, *Probably this* (the code fits the message, but check it), or *Not in your code* (screenshots, test accounts, forms), with the steps to do by hand
+- **the file and line**, a fix, and a prompt for your AI tool
+- **a draft answer to the reviewer**, with [brackets] for you to fill in
+
+It also lists other things in the code that could be the next rejection. It knows both stores, and Flutter, React Native,
+Expo, Android and iOS apps: payments and restore buttons, paywalls, account deletion, login, permission messages,
+restricted Android permissions, tracking, AI data sharing, placeholder text, website-only apps, and report and block for
+apps where people post. The rules were written from the official policies, last read on 21 December 2026. Only the
+reviewer knows the reason for sure, so nothing here promises an approval.
+
+```sh
+npx reviewmap rejected                            # what in the code could get it rejected
+npx reviewmap rejected --message message.txt      # explain the message and look for the cause
+npx reviewmap rejected -m message.txt -f reply    # a draft answer to the reviewer
+```
+
+No AI, and your message and code stay on your computer.
+
 ### Can a stranger read your data? (break-in test)
 
 Reading code can only guess whether your database is open. The break-in test asks it. If your project has a Supabase URL

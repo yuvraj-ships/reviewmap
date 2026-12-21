@@ -1986,3 +1986,52 @@ body.dragging.home-mode .drop-zone,
 .break-in-card { border-color: var(--accent); }
 .break-in-title { font-size: 1.15rem; margin: 2px 0 8px; }
 .break-in-card .issue-actions { margin-top: 10px; }
+
+/* ------------------------------------------------------------ why was my app rejected? */
+.nav .nav-rejected {
+  color: var(--text);
+}
+.reject-step {
+  margin: 28px 0 12px;
+  font-size: 1.15rem;
+}
+.reject-paste {
+  min-height: 170px;
+}
+.reject-pick {
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.reject-pick option {
+  color: #111;
+  background: #fff;
+}
+@media (min-width: 601px) {
+  .reject-summary {
+    grid-template-columns: 1fr auto;
+  }
+}
+.reject-evidence {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+}
+.reject-then {
+  margin-top: 18px;
+}
+.reject-reply {
+  width: 100%;
+  min-height: 320px;
+  margin-top: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+}
+.reject-add {
+  margin-bottom: 28px;
+}

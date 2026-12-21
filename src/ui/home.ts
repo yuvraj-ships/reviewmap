@@ -19,6 +19,13 @@ export function launchHero(deps: ShipDeps, example: ShipReport): HTMLElement {
         'Drop your project folder. In a few seconds you’ll see the leaked keys, open databases and payments people could fake, in plain words, with a ready-made fix or a prompt for your AI tool.',
       ),
       launchPicker(deps),
+      h(
+        'a',
+        { className: 'ship-callout', href: '#/rejected' },
+        h('span', { className: 'label' }, 'App Store and Google Play'),
+        h('span', { className: 'ship-callout-title' }, 'Why was my app rejected?'),
+        h('span', { className: 'muted small' }, 'Paste the message and add your code. See what it means, what could cause it, and what to answer.'),
+      ),
     ),
     h(
       'div',

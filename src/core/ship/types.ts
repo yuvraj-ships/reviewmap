@@ -23,6 +23,8 @@ export interface Project {
   gitKnown: boolean;
   /** Where the files came from: a folder, a GitHub repo (only committed files), or the CLI. */
   source: 'folder' | 'github' | 'cli' | 'sample';
+  /** Set when the project was too big to read whole, so "we didn't find X" may be wrong. */
+  partial?: { read: number; total: number };
 }
 
 export interface ShipFinding {

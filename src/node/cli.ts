@@ -18,6 +18,8 @@ import { addAllowRule, allowRuleFor, applyFixes, collectProject, formatShipMarkd
 import { formatShipSarif } from './ship-sarif.js';
 import { checkReadiness, readyPrompt } from '../core/ship/ready.js';
 import { formatReadyMarkdown, formatReadyText } from './ready.js';
+import { explainRejection, rejectionPrompt, type Store } from '../core/ship/rejected.js';
+import { formatRejectedMarkdown, formatRejectedText } from './rejected.js';
 import { formatPrecommit, installPrecommit, precommitFindings, stagedProject, uninstallPrecommit } from './precommit.js';
 import { cheatPrompt, detectCheats, type CheatSeverity } from '../core/cheat.js';
 import { checkCommand } from '../core/seatbelt.js';
@@ -48,6 +50,7 @@ Usage
   reviewmap bill [folder]      a rough monthly bill for the AI calls in your app
   reviewmap break [folder]     will it break? double taps, repeated webhooks, slow networks
   reviewmap ready [folder]     is it ready to launch? title, preview image, privacy page, 404…
+  reviewmap rejected [folder]  why the App Store or Google Play said no, and what to fix
   reviewmap precommit --install  stop commits that contain secret keys or .env files
   reviewmap cheat              did the AI cheat? (skipped tests, weakened checks, loosened CI)
   reviewmap seatbelt --install stop Claude Code from running dangerous commands or cheating
@@ -99,6 +102,13 @@ Ready to launch? (reviewmap ready)
   -f, --format <name>    text (default), markdown (a checklist), json, or prompt (one
                          prompt that adds everything missing)
       --fail-under <n>   exit with code 1 if less than n% is done
+
+Why was my app rejected? (reviewmap rejected)
+  -m, --message <file>   the rejection message, saved in a file (- for stdin). Without it
+                         you get everything in the code that could cause a rejection
+      --store <name>     apple or google, if it can't tell from the message
+  -f, --format <name>    text (default), markdown, json, reply (a draft answer to the
+                         reviewer) or prompt (one prompt to fix everything)
 
 Pre-commit hook (reviewmap precommit)
       --install          add it to this repo's pre-commit hook (keeps any hook you have)
@@ -160,6 +170,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'break') return breaks(argv.slice(1));
   if (argv[0] === 'precommit') return precommit(argv.slice(1));
   if (argv[0] === 'ready') return ready(argv.slice(1));
+  if (argv[0] === 'rejected') return rejected(argv.slice(1));
   if (argv[0] === 'cheat') return cheat(argv.slice(1));
   if (argv[0] === 'seatbelt') return seatbelt(argv.slice(1));
   if (argv[0] === 'describe' || argv[0] === 'split' || argv[0] === 'scope') return extra(argv[0], argv.slice(1));
@@ -376,6 +387,43 @@ function ready(argv: string[]): number {
   const under = values['fail-under'] === undefined ? undefined : Number(values['fail-under']);
   if (under !== undefined && !(under >= 0 && under <= 100)) throw new UsageError('--fail-under takes a number from 0 to 100.');
   return under !== undefined && r.percent < under ? 1 : 0;
+}
+
+function rejected(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      message: { type: 'string', short: 'm' },
+      store: { type: 'string' },
+      format: { type: 'string', short: 'f', default: 'text' },
+      color: { type: 'boolean' },
+      'no-color': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const format = values.format!;
+  if (!['text', 'markdown', 'json', 'reply', 'prompt'].includes(format)) throw new UsageError(`Unknown format "${format}". Use text, markdown, json, reply or prompt.`);
+  if (values.store && !['apple', 'google'].includes(values.store)) throw new UsageError(`Unknown store "${values.store}". Use apple or google.`);
+  if (positionals.length > 1) throw new UsageError('Give one folder at most. The message goes in a file: --message message.txt');
+  const file = values.message;
+  if (file !== undefined && file !== '-' && !existsSync(file)) throw new UsageError(`There's no file called "${file}". Save the rejection message in a text file and give its name.`);
+  const message = file === undefined ? undefined : file === '-' ? readStdin() : readFileSync(file, 'utf8');
+  if (message !== undefined && !message.trim()) throw new UsageError('The rejection message is empty.');
+  const r = explainRejection({ message, project: collectProject(positionals[0] ?? '.'), store: values.store as Store | undefined });
+  const color = values['no-color'] ? false : values.color ? true : process.stdout.isTTY === true && !process.env.NO_COLOR;
+  if (format === 'json') process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  else if (format === 'markdown') process.stdout.write(formatRejectedMarkdown(r));
+  else if (format === 'reply') {
+    if (!r.reply) throw new UsageError(message ? 'No reason was recognised in the message, so there is nothing to answer yet.' : 'Give the rejection message with --message to get a draft answer.');
+    process.stdout.write(r.reply + '\n');
+  } else if (format === 'prompt') process.stdout.write((rejectionPrompt(r) || 'Nothing to fix was found in the code.') + '\n');
+  else process.stdout.write(formatRejectedText(r, { color }));
+  return 0;
 }
 
 function precommit(argv: string[]): number {

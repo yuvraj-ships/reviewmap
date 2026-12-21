@@ -20,6 +20,9 @@ import { SITE } from './core/summary.js';
 import { detectCheats, type CheatReport } from './core/cheat.js';
 import { cheatSample, CHEAT_SAMPLE_TITLE } from './samples/cheat.js';
 import { renderCheatHome, renderCheatReport, type CheatDeps } from './ui/cheat.js';
+import { explainRejection, type RejectReport, type Store } from './core/ship/rejected.js';
+import { rejectionSample } from './samples/rejection.js';
+import { renderRejectedHome, renderRejectedReport, type RejectedDeps } from './ui/rejected.js';
 import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from './core/config.js';
 import { sinceReview } from './core/interdiff.js';
 import { describePanel, scopePanel, splitPanel } from './ui/extras.js';
@@ -75,7 +78,7 @@ const CATEGORY_LABEL: Record<Category, string> = {
  */
 function toReport(hash: string) {
   if (location.hash === hash) return;
-  const starter = /^#\/(?:(?:ship|cheat)\/(?:example|gh\/|pr\/)|sample\/|pr\/)/.test(location.hash);
+  const starter = /^#\/(?:(?:ship|cheat|rejected)\/(?:example|gh\/|pr\/)|sample\/|pr\/)/.test(location.hash);
   history[starter ? 'replaceState' : 'pushState'](null, '', hash);
 }
 
@@ -810,12 +813,62 @@ async function cheatPR(owner: string, repo: string, num: string) {
   }
 }
 
+// ---------------------------------------------------------------------------- why was my app rejected?
+
+let rejectMessage = '';
+let rejectStore: Store | undefined;
+let rejectReport: RejectReport | undefined;
+
+const rejectedDeps: RejectedDeps = {
+  copy,
+  onMessage: (text) => (rejectMessage = text),
+  onStore: (s) => (rejectStore = s),
+  onExplain: () => {
+    if (!rejectMessage.trim()) return toast('Paste the rejection message first, or add your app’s code.', true);
+    explain();
+  },
+  onFolder: (list) => void rejectedCode(fromFileList(list, rejectBusy)),
+  onRepo: (url) => {
+    if (!parseRepo(url)) return toast('That doesn’t look like a GitHub repo link. It should look like https://github.com/you/your-app', true);
+    void rejectedCode(fromGitHub(url, rejectBusy));
+  },
+  onExample: () => (location.hash = '#/rejected/example'),
+};
+
+function explain(project?: Project) {
+  rejectReport = explainRejection({ message: rejectMessage, project, store: rejectStore });
+  toReport('#/rejected/report');
+  renderRejected();
+  scrollTo({ top: 0 });
+}
+
+function renderRejected(busy?: string) {
+  // While the code loads, stay on the page it was added from.
+  if (rejectReport && location.hash === '#/rejected/report') return renderRejectedReport(app, rejectReport, { ...rejectedDeps, again: () => (location.hash = '#/rejected') }, busy);
+  renderRejectedHome(app, { message: rejectMessage, store: rejectStore }, rejectedDeps, busy);
+}
+
+function rejectBusy(text: string) {
+  if (location.hash.startsWith('#/rejected')) renderRejected(text);
+}
+
+async function rejectedCode(loading: Promise<Project>) {
+  rejectBusy('Reading your project…');
+  try {
+    const project = await loading;
+    if (location.hash.startsWith('#/rejected')) explain(project);
+  } catch (err) {
+    toast(err instanceof Error ? err.message : 'Couldn’t read that project.', true);
+    if (location.hash.startsWith('#/rejected')) renderRejected();
+  }
+}
+
 // ---------------------------------------------------------------------------- routing & keys
 
 function route() {
   const hash = location.hash;
   document.body.classList.remove('home-mode');
-  document.body.classList.toggle('ship-mode', hash.startsWith('#/ship') || hash.startsWith(SHARE_PREFIX));
+  document.body.classList.toggle('ship-mode', hash.startsWith('#/ship') || hash.startsWith('#/rejected') || hash.startsWith(SHARE_PREFIX));
   document.body.classList.toggle('cheat-mode', hash.startsWith('#/cheat'));
   if (hash.startsWith('#/cheat')) {
     const pr = /^#\/cheat\/pr\/([\w.-]+)\/([\w.-]+)\/(\d+)$/.exec(hash);
@@ -823,6 +876,14 @@ function route() {
     if (hash === '#/cheat/example') return checkCheat(cheatSample, CHEAT_SAMPLE_TITLE, `${SITE}#/cheat/example`);
     if (hash === '#/cheat/report' && cheatReport) return renderCheat();
     return renderCheatHome(app, cheatDeps);
+  }
+  if (hash.startsWith('#/rejected')) {
+    if (hash === '#/rejected/example') {
+      renderRejectedReport(app, explainRejection({ message: rejectionSample, project: flutterApp() }), { ...rejectedDeps, again: () => (location.hash = '#/rejected') });
+      return scrollTo({ top: 0 });
+    }
+    if (hash === '#/rejected/report' && rejectReport) return renderRejected();
+    return renderRejectedHome(app, { message: rejectMessage, store: rejectStore }, rejectedDeps);
   }
   if (hash.startsWith(SHARE_PREFIX)) {
     void decodeShared(hash.slice(SHARE_PREFIX.length)).then((s) => {
@@ -890,10 +951,11 @@ addEventListener('drop', (e) => {
   document.body.classList.remove('dragging');
   const home = document.body.classList.contains('home-mode');
   const one = e.dataTransfer?.files.length === 1 ? e.dataTransfer.files[0] : undefined;
-  if (location.hash.startsWith('#/ship') || (home && !(one && /\.(diff|patch|txt)$/i.test(one.name)))) {
+  if (location.hash.startsWith('#/ship') || location.hash.startsWith('#/rejected') || (home && !(one && /\.(diff|patch|txt)$/i.test(one.name)))) {
     // Entries must be taken synchronously, inside the drop event.
     const roots = [...(e.dataTransfer?.items ?? [])].map((i) => i.webkitGetAsEntry()).filter((x): x is FileSystemEntry => !!x);
-    if (roots.length) void checkProject(fromEntries(roots, shipBusy));
+    if (roots.length && location.hash.startsWith('#/rejected')) void rejectedCode(fromEntries(roots, rejectBusy));
+    else if (roots.length) void checkProject(fromEntries(roots, shipBusy));
     return;
   }
   const f = e.dataTransfer?.files?.[0];
