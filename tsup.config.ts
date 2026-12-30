@@ -18,4 +18,6 @@ export default defineConfig([
   { ...shared, entry: { cli: 'src/node/cli.ts' }, outDir: 'lib', banner: { js: '#!/usr/bin/env node' } },
   // The GitHub Action. Committed, because Actions run straight from the repository.
   { ...shared, entry: { index: 'src/node/action.ts' }, outDir: 'action', outExtension: () => ({ js: '.mjs' }) },
+  // The GitLab job. Committed too: the pipeline clones this repository and runs it. template.yml is next to it, so that folder isn't cleaned.
+  { ...shared, clean: false, entry: { index: 'src/node/gitlab-ci.ts' }, outDir: 'gitlab', outExtension: () => ({ js: '.mjs' }) },
 ]);

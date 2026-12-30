@@ -6,24 +6,17 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { analyze } from '../core/analyze.js';
 import type { Level } from '../core/types.js';
 import { LEVEL_LABEL, SITE, atLeast, reviewOrder, verdict } from '../core/summary.js';
-import { formatMarkdown, formatSarif } from './format.js';
-import { detectCheats } from '../core/cheat.js';
-import { formatCheatMarkdown } from './seatbelt.js';
+import { formatSarif } from './format.js';
 import { CONFIG_FILE, loadConfig, NO_CONFIG, type LoadedConfig } from '../core/config.js';
-import { sinceReview } from '../core/interdiff.js';
 import { findWatched, type Watched } from '../core/watch.js';
 import { embedReport, type EmbeddedReport } from '../core/embedded.js';
-import { describeChanges } from '../core/describe.js';
-import { planSplit } from '../core/split.js';
-import { checkScope } from '../core/scope.js';
-import { formatScopeMarkdown, formatSplitMarkdown } from './extras.js';
 import { checkedOut } from './checkout.js';
 import { collectProject } from './ship.js';
-import { BADGE_BRANCH, BADGE_FILE, badgeJson, liveBadgeMarkdown, runShip } from '../core/ship/index.js';
-import { blockReasons, prChecks, prChecksMarkdown, reviewerRequest, teamMarkdown, teamPlan, type PrChecks } from './prcomment.js';
+import { BADGE_BRANCH, BADGE_FILE, badgeJson, liveBadgeMarkdown, runShip, type Project } from '../core/ship/index.js';
+import { reviewerRequest } from './prcomment.js';
+import { buildReport, sinceMarkdown } from './report.js';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0-dev';
@@ -83,19 +76,7 @@ async function sinceLastReview(repo: string, pr: NonNullable<PullEvent['pull_req
   if (!last?.commit_id || last.commit_id === pr.head.sha) return { markdown: '' };
   const old = await api(`/repos/${repo}/compare/${pr.base.sha}...${last.commit_id}`, token, { accept: 'application/vnd.github.v3.diff' });
   if (!old.ok) return { markdown: '' };
-  const s = sinceReview(await old.text(), diff);
-  const who = last.user?.login ? `${last.user.login}’s` : 'the last';
-  const since = { who, sha: last.commit_id.slice(0, 7), diff: s.diff, files: s.files.length, unchanged: s.unchanged.length };
-  if (!s.files.length && !s.dropped.length) return { since, markdown: `### Since ${who} review\n\nNothing new since \`${since.sha}\`: the changes are as they were reviewed (a rebase or merge doesn’t count).\n` };
-  const r = analyze(s.diff, config, watched);
-  const out = [`### Since ${who} review (\`${since.sha}\`)`, '', `${s.files.length} file${s.files.length === 1 ? '' : 's'} changed since then, ${s.unchanged.length} unchanged. Start here:`, ''];
-  for (const f of r.files.slice(0, 12)) {
-    const status = s.files.find((x) => x.path === f.file.path)?.status === 'new' ? 'new file' : `+${f.file.additions} −${f.file.deletions}`;
-    out.push(`- **${LEVEL_LABEL[f.level]}** \`${f.file.path}\` (${status})${f.findings[0] ? `: ${f.findings[0].title}` : ''}`);
-  }
-  if (r.files.length > 12) out.push(`- …and ${r.files.length - 12} more`);
-  if (s.dropped.length) out.push('', `No longer in this pull request: ${s.dropped.map((p) => `\`${p}\``).join(', ')}`);
-  return { since, markdown: out.join('\n') + '\n' };
+  return sinceMarkdown({ who: last.user?.login, sha: last.commit_id }, await old.text(), diff, config, watched);
 }
 
 /** The full map as one HTML file, for actions/upload-artifact. The template is next to this bundle. */
@@ -219,41 +200,27 @@ async function run(): Promise<void> {
     const res = await api(`/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${pr.head.sha}`, token, { accept: 'application/vnd.github.raw+json' }).catch(() => undefined);
     return res?.ok ? res.text() : undefined;
   });
-  const r = analyze(diff, config, watched);
   const sinceLast = await sinceLastReview(repo, pr, diff, config, watched, token).catch(() => ({ markdown: '', since: undefined }));
   const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
   const isPublic = event.repository?.private === false && server === 'https://github.com';
   const [owner, name] = repo.split('/');
-  const cheats = detectCheats(diff, config);
-  const cheatPart = cheats.findings.some((f) => f.severity !== 'low') ? '\n' + formatCheatMarkdown(cheats) : '';
-  // Scope: checked against the PR's own title and description, when there's enough of one.
   const prText = `${pr.title ?? ''}\n${(pr.body ?? '').replace(/<!--[\s\S]*?-->/g, '')}`;
-  const scope = bool('scope', true) ? checkScope(r, prText) : undefined;
-  // A one-line title is too little to judge by.
-  const scopePart = scope && scope.unrelated.length && scope.words.length >= 4 ? '\n' + formatScopeMarkdown(scope) : '';
-  const plan = bool('split', true) ? planSplit(r) : undefined;
-  const splitPart = plan?.worth ? `\n<details><summary>Too big to review well? A way to split it</summary>\n\n${formatSplitMarkdown(plan)}\nMake the branches locally with \`npx reviewmap split --commands\`.\n</details>\n` : '';
-  const emptyBody = !(pr.body ?? '').replace(/<!--[\s\S]*?-->/g, '').trim();
-  const describePart = bool('describe', true) && emptyBody ? `\n<details><summary>This pull request has no description. Here's a draft</summary>\n\n${describeChanges(r, { credit: false })}\n</details>\n` : '';
-  const blobBase = `${server}/${repo}/blob/${pr.head.sha}/`;
 
   // Launch check, "will it break?" and AI costs, for the files this PR changes. Needs the code checked out;
   // the files are only read, never run. The base branch's config is used, so a PR can't allow its own problems.
-  let checks: PrChecks | undefined;
-  let checksPart = '';
+  let project: Project | undefined;
+  let noProject = '';
   if (bool('launch-check', true)) {
     const ws = process.env.GITHUB_WORKSPACE;
     if (ws && checkedOut(ws, pr.head.sha)) {
       try {
-        checks = prChecks(collectProject(ws), config, new Set(r.files.map((f) => f.file.path)));
-        checksPart = '\n' + prChecksMarkdown(checks, { blobBase });
+        project = collectProject(ws);
       } catch (err) {
         command('warning', `Skipped the launch check: ${err instanceof Error ? err.message : String(err)}`);
       }
-    } else checksPart = '\n_Add `actions/checkout` before this step to include the launch check for the files this pull request changes._\n';
+    } else noProject = '\n_Add `actions/checkout` before this step to include the launch check for the files this pull request changes._\n';
   }
 
-  // Team rules from the base branch's .reviewmap.json.
   let existing: { id: number; body: string } | undefined;
   // Read the old comment first, for its ticks. If that fails, posting is skipped below with the reason.
   let listError: unknown;
@@ -262,9 +229,24 @@ async function run(): Promise<void> {
       listError = err;
       return undefined;
     });
-  const team = teamPlan(config.team, r.files.map((f) => ({ path: f.file.path, level: f.level })), pr.user?.login);
-  const blocked = blockReasons(config.team.block, { level: r.level, launch: checks?.launch ?? [], cheat: cheats.findings, breaks: checks?.breaks ?? [] });
-  const teamPart = teamMarkdown(team, blocked, existing?.body);
+  const report = buildReport({
+    diff,
+    config,
+    watched,
+    title: pr.title,
+    description: pr.body ?? '',
+    author: pr.user?.login,
+    blobBase: `${server}/${repo}/blob/${pr.head.sha}/`,
+    marker: MARKER,
+    project,
+    noProject,
+    since: sinceLast.markdown,
+    scope: bool('scope', true),
+    split: bool('split', true),
+    describe: bool('describe', true),
+  });
+  const { r, checks, team, blocked } = report;
+  if (report.checksError) command('warning', `Skipped the launch check: ${report.checksError}`);
 
   const mapPath = input('map');
   let mapWritten = false;
@@ -292,12 +274,7 @@ async function run(): Promise<void> {
     ? { mapUrl: `${server}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}#artifacts`, mapText: `Full map: ${basename(mapPath)} in this run's artifacts` }
     : { mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name}/${pr.number}` : undefined };
 
-  const body = sinceLast.markdown + cheatPart + scopePart + formatMarkdown(r, {
-    marker: MARKER,
-    blobBase,
-    problems: checks && [...checks.launch, ...checks.breaks],
-    ...mapLink,
-  }) + (teamPart ? '\n' + teamPart : '') + checksPart + splitPart + describePart;
+  const body = report.markdown(existing?.body, mapLink);
 
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, '') + '\n');
   process.stdout.write(`${LEVEL_LABEL[r.level]}: ${verdict(r)}\n`);
@@ -351,7 +328,7 @@ async function run(): Promise<void> {
   setOutput('blocked', blocked.length ? 'true' : 'false');
   setOutput('minutes', String(r.minutes));
   setOutput('files-to-review', String(reviewOrder(r).length));
-  setOutput('out-of-scope', String(scopePart ? scope!.unrelated.length : 0));
+  setOutput('out-of-scope', String(report.outOfScope));
   setOutput('flags',String(r.files.reduce((n, f) => n + f.findings.length, 0) + r.prFindings.length));
 
   if (failOn !== 'none' && atLeast(r, failOn)) {

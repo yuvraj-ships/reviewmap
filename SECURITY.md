@@ -9,6 +9,8 @@ promise, please report it privately through
 rather than opening a public issue.
 
 The GitHub Action reads the pull request diff through the API and never checks out or runs code from the pull request.
+The GitLab job reads the merge request with git and never runs code from it. It sends its token only to the API address of the
+GitLab it runs on. The HTML map they can write may not connect to anything (its Content-Security-Policy says `default-src 'none'`).
 The CLI and MCP server only read your local git repository, and only contact GitHub when you pass a PR link.
 
 A rule that misses a risky pattern is not a security issue in Review Map itself. Open a normal issue for those.

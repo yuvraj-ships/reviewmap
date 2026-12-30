@@ -10,6 +10,7 @@ export function checksPanel(
   checks: { launch: ShipFinding[]; breaks: ShipFinding[] },
   copy: (text: string, what: string) => Promise<void>,
   open: (path: string) => (() => void) | undefined,
+  words: (text: string) => string,
 ): HTMLElement {
   const card = (f: ShipFinding) => {
     const prompt = h('button', { className: 'btn small', type: 'button' }, 'Copy prompt for your AI tool');
@@ -32,7 +33,7 @@ export function checksPanel(
   return h(
     'section',
     { className: 'file-panel' },
-    h('header', { className: 'fp-head' }, h('p', { className: 'muted small' }, 'Problems in the files this pull request changes. Other files were left out.')),
+    h('header', { className: 'fp-head' }, h('p', { className: 'muted small' }, words('Problems in the files this pull request changes. Other files were left out.'))),
     group('Launch check', checks.launch),
     group('Will it break?', checks.breaks),
     checks.launch.length + checks.breaks.length ? null : h('p', { className: 'muted' }, 'Nothing found.'),

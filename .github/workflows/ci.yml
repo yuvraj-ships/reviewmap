@@ -28,5 +28,5 @@ jobs:
       - run: npm run build:vscode
       - name: CLI smoke test
         run: node lib/cli.js --version && node lib/cli.js --base HEAD && node lib/cli.js mcp < /dev/null
-      - name: Action bundle is up to date
-        run: git diff --exit-code --stat -- action/ || (echo "Run npm run build:node and commit action/" && exit 1)
+      - name: Action and GitLab bundles are up to date
+        run: git diff --exit-code --stat -- action/ gitlab/ || (echo "Run npm run build:node and commit action/ and gitlab/" && exit 1)

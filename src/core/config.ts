@@ -66,9 +66,9 @@ export interface WatchRule {
   exact: boolean;
 }
 
-/** Rules a team agrees on, applied to every pull request by the GitHub Action. */
+/** Rules a team agrees on, applied to every pull request by the GitHub Action and to merge requests by the GitLab job. */
 export interface TeamRules {
-  /** Ask these people (GitHub logins, or org/team) to review when matching files reach a level. */
+  /** Ask these people (GitHub or GitLab usernames, or org/team) to review when matching files reach a level. */
   reviewers?: { paths: string[]; people: string[]; when?: TeamLevel }[];
   /** Things to check by hand when matching files change. */
   checklists?: { paths: string[]; items: string[] }[];

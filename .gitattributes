@@ -2,3 +2,4 @@
 *.pdf binary
 action/index.mjs linguist-generated=true -diff
 action/report.html linguist-generated=true -diff
+gitlab/index.mjs linguist-generated=true -diff

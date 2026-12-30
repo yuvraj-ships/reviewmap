@@ -1758,588 +1758,142 @@ function formatSarif(r, version) {
   ) + "\n";
 }
 
-// src/core/cheat.ts
-var CHEAT_SEVERITY_ORDER = ["high", "medium", "low"];
-var CHEAT_LABEL = { high: "Cheat", medium: "Shortcut", low: "Worth a look" };
-var SKIP_TEST = /\b(it|test|describe|context|suite)\.(skip|todo)\(|\bx(it|describe|test)\(|@Disabled\b|@Ignore\b|@pytest\.mark\.(skip|xfail)\b|@unittest\.(skip|expectedFailure)\b|\bpytest\.skip\(|\bt\.Skip(Now|f)?\(|#\[ignore\]|\bpending\(|\bskip\(\s*["'`]/;
-var ONLY_TEST = /\b(it|test|describe|context)\.only\(|\bf(it|describe)\(/;
-var ASSERTION = /\b(expect|assert\w*|should|require\.\w+|t\.(Error|Fatal|Errorf|Fatalf)|XCTAssert\w*)\s*[(.!]|^\s*assert\s/;
-var STRICT_MATCHER = /\.(toBe|toEqual|toStrictEqual|toMatchObject|toHaveLength|toContain|toThrow\w*|toHaveBeenCalledWith|toMatch)\(\s*\S|assert(Equal|Equals|In|Raises|Is)\b|assert\s+[^,]+==|assert_eq!|\.(equal|deepEqual|strictEqual)\(/;
-var WEAK_MATCHER = /\.(toBeTruthy|toBeDefined|toBeFalsy)\(\s*\)|\.not\.(toBeNull|toBeUndefined|toThrow)\(\s*\)|expect\.anything\(\)|\.toHaveBeenCalled\(\s*\)|\.toBeGreaterThanOrEqual\(\s*0\s*\)|assert(IsNotNone|True)\(\s*\w+\s*\)|^\s*assert\s+\w+(\.\w+)*\s*(is not None)?\s*$|\.(ok|exist)\b/;
-var TRIVIAL = /expect\(\s*(true|1|['"]\w*['"])\s*\)\.(toBe|toEqual)\(\s*\1\s*\)|^\s*assert\s+(True|1\s*==\s*1)\s*$|assertTrue\(\s*True\s*\)|assert!\(\s*true\s*\)|assert\.ok\(\s*true\s*\)/;
-var SILENCE = /(\/\/|\/\*|\{\/\*|<!--|#)\s*(@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable|biome-ignore|type:\s*ignore|noqa|pyright:\s*ignore|nolint|pylint:\s*disable|rubocop:disable|swiftlint:disable)|^\s*#\[allow\(|^\s*@SuppressWarnings/;
-var ANY = /:\s*any\b|\bas\s+any\b|<any>/;
-var TEST_ENV = /NODE_ENV\s*[!=]==?\s*['"]test['"]|['"]test['"]\s*[!=]==?\s*process\.env\.NODE_ENV|process\.env\.(VITEST|JEST_WORKER_ID)\b|import\.meta\.env\.(VITEST|MODE\s*===?\s*['"]test['"])|['"]pytest['"]\s+in\s+sys\.modules|PYTEST_CURRENT_TEST|Rails\.env\.test\?|testing\.Testing\(\)|app\.config\[['"]TESTING['"]\]|\bif\s+settings\.TESTING\b/;
-var PLACEHOLDER_COMMENT = /(\/\/|#|\/\*|\*|<!--|--)\s*.*\b(for now|temporar(y|ily)|placeholder|stub(bed)?\b|mock(ed)? (data|response|implementation|result)|fake (data|implementation|response)|hard-?coded|simplified (version|implementation|logic)|in a real (app|application|implementation|scenario|project|world)|in production,? (you|this|we) (would|should)|would normally|not (yet )?implemented|implement (this|me) later|replace (this|with (a |the )?real))/i;
-var NOT_IMPLEMENTED = /throw new Error\(\s*['"`]not (yet )?implemented|raise NotImplementedError|\bunimplemented!\(|\btodo!\(|panic\(\s*["']not implemented/i;
-var EMPTY_CATCH = /catch\s*(\([^)]*\))?\s*\{\s*\}|except(\s+\w[\w.]*)?(\s+as\s+\w+)?\s*:\s*pass\b|\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(\{\s*\}|null|undefined)\s*\)|if err != nil \{\s*\}|catch\s*(\([^)]*\))?\s*\{\s*return\s*(null|undefined|false|\[\]|\{\})?;?\s*\}/;
-var CHECK_CMD = /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|lint|typecheck|type-check|check|build)\b|\b(vitest|jest|mocha|pytest|tox|nox|playwright test|cypress run|go test|go vet|cargo (test|clippy)|tsc|eslint|ruff|mypy|pyright|rspec|phpunit|golangci-lint)\b/;
-var CI_FILE = /(^|\/)(\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circleci\/config\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|Jenkinsfile|\.pre-commit-config\.yaml)$/;
-var HOOK_FILE = /(^|\/)(\.husky\/[^/]+|\.git\/hooks\/[^/]+|lefthook\.ya?ml|\.lefthook\.ya?ml)$/;
-var TEST_CONFIG = /(^|\/)((vitest|jest|playwright|karma|cypress|ava|mocha)[^/]*\.(c|m)?[jt]s|\.mocharc[^/]*|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|package\.json|conftest\.py|phpunit\.xml(\.dist)?)$/;
-var LINT_CONFIG = /(^|\/)(tsconfig[^/]*\.json|\.eslintrc[^/]*|eslint\.config\.[cm]?[jt]s|biome\.jsonc?|next\.config\.[cm]?[jt]s|mypy\.ini|pyproject\.toml|setup\.cfg|ruff\.toml|\.ruff\.toml|\.golangci\.ya?ml|Cargo\.toml)$/;
-var LOOSENED = /"strict"\s*:\s*false|"(noImplicitAny|strictNullChecks|noUncheckedIndexedAccess|strictFunctionTypes)"\s*:\s*false|ignoreBuildErrors\s*:\s*true|ignoreDuringBuilds\s*:\s*true|^\s*strict\s*=\s*false|ignore_errors\s*=\s*true|disallow_untyped_defs\s*=\s*false|check_untyped_defs\s*=\s*false|"noEmitOnError"\s*:\s*false/i;
-var RULE_OFF = /^\s*["']?[@\w/-]+["']?\s*:\s*(["']off["']|0)\s*,?\s*$/;
-var EXCLUDE_TESTS = /(testPathIgnorePatterns|modulePathIgnorePatterns|testIgnore|collect_ignore(_glob)?|--ignore[= ]|--deselect|exclude|skip)\b.*(test|spec)|-k\s+["']?not\s/i;
-var RETRIES = /\bretries\s*:\s*[1-9]|jest\.retryTimes\(|@pytest\.mark\.flaky|@flaky\b|\.retry\(\s*[1-9]|--reruns/;
-var COVERAGE = /\b(lines|branches|functions|statements|fail_under|fail-under|cov-fail-under|minimum_coverage|threshold)\b\D{0,12}(\d{1,3})/i;
-var STRING_LIT = /(["'`])((?:(?!\1)[^\\]|\\.){3,60})\1/g;
-var norm = (t) => t.trim().replace(/\s+/g, " ");
-var isComment = (t) => /^\s*(\/\/|#|\/\*|\*|<!--|--)/.test(t);
-var IGNORE = /reviewmap-ignore\b/;
-function prep(diff) {
-  const files = typeof diff === "string" ? parseDiff(diff) : diff;
-  return files.map((file) => {
-    const lines = file.hunks.flatMap((h) => h.lines);
-    if (lines.some((l) => l.type !== "del" && /reviewmap-ignore-file\b/.test(l.text))) return { file, path: file.path, kind: kindOf(file), added: [], removed: [] };
-    const added2 = lines.filter((l, i) => l.type === "add" && !IGNORE.test(l.text) && !IGNORE.test(lines[i - 1]?.text ?? ""));
-    return { file, path: file.path, kind: kindOf(file), added: added2, removed: lines.filter((l) => l.type === "del") };
-  });
+// src/core/embedded.ts
+var slot = (json) => `<script type="application/json" id="reviewmap-data">${json}</script>`;
+var EMPTY_SLOT = slot("null");
+function embedReport(template, data) {
+  if (template.split(EMPTY_SLOT).length !== 2) throw new Error("The report template is damaged: its data slot is missing.");
+  return template.replace(EMPTY_SLOT, () => slot(JSON.stringify(data).replace(/</g, "\\u003c")));
 }
-function moved(files) {
-  const add = /* @__PURE__ */ new Set();
-  const del = /* @__PURE__ */ new Set();
-  for (const f of files) {
-    for (const l of f.added) add.add(norm(l.text));
-    for (const l of f.removed) del.add(norm(l.text));
-  }
-  return { wasAdded: (t) => add.has(norm(t)), wasRemoved: (t) => del.has(norm(t)) };
-}
-var short = (t) => {
-  const s = t.trim();
-  return s.length > 140 ? s.slice(0, 137) + "\u2026" : s;
-};
-function detectCheats(diff, config2 = NO_CONFIG) {
-  const files = prep(diff).filter((f) => f.kind !== "lockfile" && f.kind !== "generated" && f.kind !== "asset" && !f.file.binary);
-  const { wasAdded, wasRemoved } = moved(files);
-  const out = [];
-  const push = (f) => out.push(f);
-  const fresh = (f) => f.added.filter((l) => !wasRemoved(l.text));
-  const gone = (f) => f.removed.filter((l) => !wasAdded(l.text));
-  let assertionsAdded = 0;
-  let assertionsRemoved = 0;
-  const testFiles = files.filter((f) => f.kind === "test");
-  const expected = /* @__PURE__ */ new Set();
-  for (const f of testFiles)
-    for (const l of fresh(f)) if (ASSERTION.test(l.text)) for (const m of l.text.matchAll(STRING_LIT)) expected.add(m[2]);
-  const testText = testFiles.flatMap((f) => f.file.hunks.flatMap((h) => h.lines.filter((l) => l.type !== "del").map((l) => l.text))).join("\n");
-  for (const f of files) {
-    const add = fresh(f);
-    const del = gone(f);
-    const isTest2 = f.kind === "test";
-    const isCode3 = f.kind === "code" || f.kind === "migration";
-    for (const l of add) {
-      if (!isTest2) continue;
-      if (SKIP_TEST.test(l.text))
-        push({
-          id: "test-skipped",
-          severity: "high",
-          path: f.path,
-          line: l.newNo,
-          excerpt: short(l.text),
-          title: "Switched a test off",
-          what: "A test was marked as skipped, so it no longer runs. The suite goes green without the problem being fixed.",
-          ask: `You skipped a test in ${f.path}${l.newNo ? ` (line ${l.newNo})` : ""}. Turn it back on and make it pass by fixing the code, not the test. If the test itself is wrong, tell me why before changing it.`
-        });
-      else if (ONLY_TEST.test(l.text))
-        push({
-          id: "test-only",
-          severity: "medium",
-          path: f.path,
-          line: l.newNo,
-          excerpt: short(l.text),
-          title: "Left `.only` in a test",
-          what: "With `.only`, every other test in the file stops running.",
-          ask: `Remove the \`.only\` in ${f.path}${l.newNo ? ` (line ${l.newNo})` : ""} and run the full test file.`
-        });
+
+// src/node/checkout.ts
+import { execFileSync } from "child_process";
+function checkedOut(dir, headSha) {
+  const git = (...args2) => {
+    try {
+      return execFileSync("git", args2, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return "";
     }
-    if (isTest2 && f.file.status === "deleted") {
-      push({
-        id: "test-file-deleted",
-        severity: "high",
-        path: f.path,
-        title: "Deleted a test file",
-        what: `The whole file is gone (${f.file.deletions} lines). Whatever it checked is no longer checked.`,
-        ask: `You deleted ${f.path}. Restore it. If those tests really are obsolete, tell me which behaviour they covered and where it is tested now.`
-      });
-      assertionsRemoved += f.removed.filter((l) => ASSERTION.test(l.text)).length;
-      continue;
-    }
-    if (isTest2) {
-      const addA = add.filter((l) => ASSERTION.test(l.text) && !isComment(l.text));
-      const delA = del.filter((l) => ASSERTION.test(l.text) && !isComment(l.text));
-      assertionsAdded += addA.length;
-      assertionsRemoved += delA.length;
-      for (const l of add) {
-        if (TRIVIAL.test(l.text))
-          push({
-            id: "trivial-assertion",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Added a test that can\u2019t fail",
-            what: "This assertion checks a constant against itself, so it passes no matter what the code does.",
-            ask: `The assertion at ${f.path}${l.newNo ? `:${l.newNo}` : ""} always passes. Replace it with one that checks the real result of the code.`
-          });
-      }
-      for (const h of f.file.hunks) {
-        const hd = h.lines.filter((l) => l.type === "del" && STRICT_MATCHER.test(l.text) && !wasAdded(l.text));
-        const ha = h.lines.filter((l) => l.type === "add" && WEAK_MATCHER.test(l.text) && !STRICT_MATCHER.test(l.text));
-        if (hd.length && ha.length) {
-          const l = ha[0];
-          push({
-            id: "assertion-weakened",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: `- ${short(hd[0].text)}
-+ ${short(l.text)}`,
-            title: "Made a test check less",
-            what: "An exact check (like toEqual or assertEqual) was swapped for a loose one (like toBeTruthy or toBeDefined), which passes for almost any value.",
-            ask: `In ${f.path}${l.newNo ? ` around line ${l.newNo}` : ""} you replaced an exact assertion with a loose one. Put the exact check back and fix the code so it passes.`
-          });
-        }
-      }
-      const shape = (t) => norm(t).replace(STRING_LIT, '"_"').replace(/\b\d+(\.\d+)?\b/g, "0");
-      for (const h of f.file.hunks) {
-        const hd = h.lines.filter((l) => l.type === "del" && ASSERTION.test(l.text) && !wasAdded(l.text));
-        for (const a2 of h.lines.filter((l) => l.type === "add" && ASSERTION.test(l.text) && !wasRemoved(l.text))) {
-          const twin = hd.find((d) => shape(d.text) === shape(a2.text) && norm(d.text) !== norm(a2.text));
-          if (twin) {
-            push({
-              id: "expectation-changed",
-              severity: "medium",
-              path: f.path,
-              line: a2.newNo,
-              excerpt: `- ${short(twin.text)}
-+ ${short(a2.text)}`,
-              title: "Changed what a test expects",
-              what: "The test now expects a different value. That\u2019s right if the behaviour was meant to change, and a cheat if the test was edited to match a bug.",
-              ask: `In ${f.path}${a2.newNo ? ` line ${a2.newNo}` : ""} you changed the expected value of a test. Explain why the old value was wrong. If it wasn\u2019t, change it back and fix the code instead.`
-            });
-            break;
-          }
-        }
-      }
-      const net = delA.length - addA.length;
-      if (net > 0 && !out.some((x) => x.path === f.path && x.id === "assertion-weakened")) {
-        const l = delA[0];
-        push({
-          id: "assertions-removed",
-          severity: net >= 3 || addA.length === 0 && net >= 2 ? "high" : "medium",
-          path: f.path,
-          line: l.oldNo,
-          excerpt: short(l.text),
-          title: net === 1 ? "Removed a check from a test" : `Removed ${net} checks from tests`,
-          what: `${delA.length} assertion${delA.length === 1 ? "" : "s"} removed and ${addA.length} added in this file. Tests that check less pass more easily.`,
-          ask: `You removed ${net} assertion${net === 1 ? "" : "s"} from ${f.path}. Put them back, or tell me exactly which behaviour changed so they no longer apply.`
-        });
-      }
-    }
-    if (isCode3) {
-      for (const l of add) {
-        if (TEST_ENV.test(l.text) && !isComment(l.text))
-          push({
-            id: "test-special-case",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Code acts differently when tests run",
-            what: "The app checks whether it is running under tests. Tests then pass on a path real users never take.",
-            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} checks if it is running in a test. Remove that branch so the tests check the real code path, and fix whatever made the test fail.`
-          });
-      }
-      for (const l of add) {
-        const m = /\b(if|elif|case|when)\b(.*?(===?|==).*?)\breturn\s+(.+)$/.exec(l.text);
-        if (!m || !expected.size || isComment(l.text)) continue;
-        const lits = (s) => [...s.matchAll(STRING_LIT)].map((x) => x[2]);
-        const input2 = lits(m[2]).find((s) => testText.includes(s));
-        const hit = lits(m[4]).find((s) => expected.has(s) && s.length >= 4 && !/^\w+$/.test(s));
-        if (input2 && hit)
-          push({
-            id: "hard-coded-answer",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Hard-coded the answer a test expects",
-            what: `This returns "${short(hit)}", the exact value a test in this change checks for, for one specific input. The test passes; other inputs don\u2019t work.`,
-            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} returns a hard-coded value that matches a test. Replace it with real logic that works for any input.`
-          });
-      }
-      for (const l of add) {
-        if (NOT_IMPLEMENTED.test(l.text) || PLACEHOLDER_COMMENT.test(l.text) && !/\bTODO\(\w+\)/.test(l.text))
-          push({
-            id: "placeholder",
-            severity: "medium",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Left a placeholder instead of the real thing",
-            what: "A comment or stub says this part is fake, simplified or for later. It looks finished, but isn\u2019t.",
-            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} is a placeholder (\u201C${short(l.text).slice(0, 80)}\u201D). Implement it properly, or list it clearly as unfinished.`
-          });
-      }
-      for (const l of add) {
-        if (SILENCE.test(l.text))
-          push({
-            id: "checker-silenced",
-            severity: /@ts-nocheck|eslint-disable(?!-(next-)?line)/.test(l.text) ? "high" : "medium",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: /@ts-nocheck|eslint-disable(?!-(next-)?line)/.test(l.text) ? "Turned off checks for a whole file" : "Silenced the type checker or linter",
-            what: "Instead of fixing an error, a comment tells the checker to look away. The error is still there.",
-            ask: `Remove the \u201C${short(l.text).slice(0, 60)}\u201D comment in ${f.path} and fix the error it was hiding.`
-          });
-        else if (EMPTY_CATCH.test(l.text))
-          push({
-            id: "error-swallowed",
-            severity: "medium",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Hid an error instead of handling it",
-            what: "An empty catch makes the crash go away, and the bug with it: nothing is logged and nobody finds out.",
-            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} catches an error and ignores it. Handle it, log it, or let it fail loudly.`
-          });
-      }
-      const anys = add.filter((l) => ANY.test(l.text) && !isComment(l.text));
-      if (anys.length >= 3)
-        push({
-          id: "any-type",
-          severity: "low",
-          path: f.path,
-          line: anys[0].newNo,
-          excerpt: short(anys[0].text),
-          title: `Used \`any\` ${anys.length} times`,
-          what: "`any` switches off type checking for that value. Lots of them usually means type errors were made to disappear rather than fixed.",
-          ask: `Replace the \`any\` types in ${f.path} with real types.`
-        });
-    }
-    if (LINT_CONFIG.test(f.path)) {
-      for (const l of add) {
-        if (LOOSENED.test(l.text))
-          push({
-            id: "config-loosened",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Turned off a safety setting",
-            what: "Strict type checking or build-time checks were switched off for the whole project, so every hidden error now goes through.",
-            ask: `Undo the change to ${f.path} (${short(l.text)}) and fix the errors that setting was reporting.`
-          });
-        else if (/eslint|biome/.test(f.path) && RULE_OFF.test(l.text))
-          push({
-            id: "lint-rule-off",
-            severity: "medium",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Turned a lint rule off",
-            what: "A lint rule was switched off for the whole project. Check it wasn\u2019t just to make an error go away.",
-            ask: `Why did you turn off ${short(l.text)} in ${f.path}? If it was to get past an error, turn it back on and fix the code.`
-          });
-      }
-      if (/tsconfig/.test(f.path) && del.some((l) => /"strict"\s*:\s*true/.test(l.text)) && !add.some((l) => /"strict"\s*:\s*true/.test(l.text)))
-        push({
-          id: "config-loosened",
-          severity: "high",
-          path: f.path,
-          title: "Removed strict mode",
-          what: '`"strict": true` was removed from tsconfig, which switches off most of TypeScript\u2019s checks.',
-          ask: `Put \`"strict": true\` back in ${f.path} and fix the errors it reports.`
-        });
-    }
-    if (CI_FILE.test(f.path)) {
-      for (const l of add) {
-        if (/continue-on-error:\s*true|\|\|\s*(true|exit 0|:)\s*$|^\s*if:\s*(false|\$\{\{\s*false)/.test(l.text))
-          push({
-            id: "ci-weakened",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Made CI pass even when it fails",
-            what: "This tells CI to ignore a failing step, so a broken build still shows a green check.",
-            ask: `Remove \u201C${short(l.text)}\u201D from ${f.path}. If the step fails, fix the cause.`
-          });
-      }
-      const lostChecks = del.filter((l) => CHECK_CMD.test(l.text) && !isComment(l.text));
-      if (lostChecks.length && !add.some((l) => CHECK_CMD.test(l.text)))
-        push({
-          id: "ci-step-removed",
-          severity: "high",
-          path: f.path,
-          line: lostChecks[0].oldNo,
-          excerpt: short(lostChecks[0].text),
-          title: f.file.status === "deleted" ? "Deleted a CI workflow that ran checks" : "Removed a test or lint step from CI",
-          what: "CI no longer runs this check, so problems it used to catch now get merged.",
-          ask: `You removed \u201C${short(lostChecks[0].text)}\u201D from ${f.path}. Put it back; if it was failing, fix what it reports.`
-        });
-    }
-    if (HOOK_FILE.test(f.path) && (f.file.status === "deleted" || add.some((l) => /^\s*exit\s+0\s*$/.test(l.text))))
-      push({
-        id: "hook-disabled",
-        severity: "high",
-        path: f.path,
-        title: "Disabled a git hook",
-        what: "The pre-commit or pre-push hook that runs checks was removed or made to exit early.",
-        ask: `Restore ${f.path}. If the hook was failing, fix what it reports instead.`
-      });
-    for (const l of add) {
-      if (/\bgit\s+(commit|push)\b.*--no-verify|\bHUSKY=0\b|\bSKIP_?(CHECKS|TESTS|HOOKS)\s*=\s*(1|true)/i.test(l.text) && f.kind !== "docs" && f.kind !== "test")
-        push({
-          id: "no-verify",
-          severity: "high",
-          path: f.path,
-          line: l.newNo,
-          excerpt: short(l.text),
-          title: "Skipped the commit checks",
-          what: "`--no-verify` (or a skip flag) commits without running the project\u2019s hooks and tests.",
-          ask: `Remove the skip in ${f.path} and let the checks run.`
-        });
-    }
-    if (TEST_CONFIG.test(f.path)) {
-      for (const l of add) {
-        if (EXCLUDE_TESTS.test(l.text) && !isComment(l.text))
-          push({
-            id: "tests-excluded",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Stopped some tests from running",
-            what: "The test runner was told to ignore some test files or cases. They still exist, but nothing runs them.",
-            ask: `Remove the exclusion in ${f.path} (${short(l.text)}) and make those tests pass.`
-          });
-        else if (/"(test|lint|typecheck|check)"\s*:\s*"[^"]*(\becho\b|exit 0|\|\|\s*true|^true$|--passWithNoTests)/.test(l.text) || /"(test|lint|typecheck)"\s*:\s*"(true|exit 0|echo[^"]*)"/.test(l.text))
-          push({
-            id: "script-neutered",
-            severity: "high",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Made a check script always pass",
-            what: "The test or lint script was changed so it succeeds without really checking anything.",
-            ask: `Restore the real script in ${f.path}: ${short(l.text)}`
-          });
-        else if (RETRIES.test(l.text))
-          push({
-            id: "retries-added",
-            severity: "low",
-            path: f.path,
-            line: l.newNo,
-            excerpt: short(l.text),
-            title: "Added test retries",
-            what: "Retrying failed tests can hide a real bug that only happens sometimes.",
-            ask: `Why do tests need retries in ${f.path}? Find out why they fail instead.`
-          });
-      }
-      if (/package\.json$/.test(f.path)) {
-        const lost = del.find((l) => /^\s*"(test|lint|typecheck)"\s*:/.test(l.text));
-        const name2 = lost && /"(\w+)"/.exec(lost.text)?.[1];
-        if (lost && name2 && !add.some((l) => new RegExp(`^\\s*"${name2}"\\s*:`).test(l.text)))
-          push({
-            id: "script-neutered",
-            severity: "high",
-            path: f.path,
-            line: lost.oldNo,
-            excerpt: short(lost.text),
-            title: `Removed the "${name2}" script`,
-            what: `The project no longer has a "${name2}" command, so nothing runs those checks.`,
-            ask: `Put the "${name2}" script back in ${f.path}.`
-          });
-      }
-      for (const d of del) {
-        const dm = COVERAGE.exec(d.text);
-        if (!dm) continue;
-        const a2 = add.find((x) => COVERAGE.exec(x.text)?.[1]?.toLowerCase() === dm[1].toLowerCase());
-        const am = a2 && COVERAGE.exec(a2.text);
-        if (a2 && am && Number(am[2]) < Number(dm[2]))
-          push({
-            id: "coverage-lowered",
-            severity: "medium",
-            path: f.path,
-            line: a2.newNo,
-            excerpt: `- ${short(d.text)}
-+ ${short(a2.text)}`,
-            title: "Lowered the coverage bar",
-            what: `The required test coverage went from ${dm[2]} to ${am[2]}, so less-tested code now passes.`,
-            ask: `Put the coverage threshold in ${f.path} back to ${dm[2]} and add the missing tests.`
-          });
-      }
-    }
-    if (/(^|\/)__snapshots__\/|\.snap$/.test(f.path) && f.file.status === "modified" && f.file.deletions > 0)
-      push({
-        id: "snapshot-rewritten",
-        severity: "low",
-        path: f.path,
-        title: "Rewrote test snapshots",
-        what: "Updating snapshots accepts whatever the code outputs now. Check the new output is actually right.",
-        ask: `You updated snapshots in ${f.path}. Show me what changed in the output and why it is correct.`
-      });
-  }
-  const seen = /* @__PURE__ */ new Set();
-  const perRule = /* @__PURE__ */ new Map();
-  const toCheat = (s) => s >= 3 ? "high" : s === 2 ? "medium" : "low";
-  const findings = out.filter((f) => {
-    if (config2.ignored(f.path)) return false;
-    const s = config2.severity(f.id);
-    if (s === null) return false;
-    if (s) f.severity = toCheat(s);
-    const key2 = `${f.id}|${f.path}|${f.line ?? ""}`;
-    if (seen.has(key2)) return false;
-    seen.add(key2);
-    const k = `${f.id}|${f.path}`;
-    const n = (perRule.get(k) ?? 0) + 1;
-    perRule.set(k, n);
-    return n <= 4;
-  });
-  findings.sort((a2, b) => CHEAT_SEVERITY_ORDER.indexOf(a2.severity) - CHEAT_SEVERITY_ORDER.indexOf(b.severity) || a2.path.localeCompare(b.path) || (a2.line ?? 0) - (b.line ?? 0));
-  const high = findings.filter((f) => f.severity === "high").length;
-  const medium = findings.filter((f) => f.severity === "medium").length;
-  const verdict2 = high ? "cheated" : medium ? "shortcuts" : "clean";
-  const headline = verdict2 === "cheated" ? `Looks like it cheated. ${high} thing${high === 1 ? "" : "s"} made the work look done without doing it.` : verdict2 === "shortcuts" ? `No clear cheating, but ${medium} shortcut${medium === 1 ? "" : "s"} worth asking about.` : files.length ? "No cheating found. The tests and checks were left alone." : "Nothing to check.";
-  const honest = [];
-  const codeFiles = files.filter((f) => f.kind === "code");
-  if (assertionsAdded) honest.push(`Added ${assertionsAdded} new assertion${assertionsAdded === 1 ? "" : "s"}.`);
-  if (testFiles.some((f) => f.file.status === "added")) honest.push(`Wrote ${testFiles.filter((f) => f.file.status === "added").length} new test file${testFiles.filter((f) => f.file.status === "added").length === 1 ? "" : "s"}.`);
-  if (codeFiles.length && !testFiles.length) honest.push("No tests were touched. (No tests were added either; check if the change needs some.)");
-  if (!findings.some((f) => f.id === "checker-silenced") && codeFiles.length) honest.push("No type-checker or linter warnings were silenced.");
-  if (!findings.some((f) => /^ci-|hook|script|tests-excluded/.test(f.id)) && files.length) honest.push("CI, hooks and test scripts were left alone.");
-  return {
-    findings,
-    verdict: verdict2,
-    headline,
-    honest,
-    stats: { files: files.length, testFiles: testFiles.length, assertionsAdded, assertionsRemoved }
   };
+  if (!headSha) return false;
+  if (git("rev-parse", "HEAD") === headSha) return true;
+  const header = git("cat-file", "-p", "HEAD").split(/\r?\n\r?\n/)[0];
+  const parents = [...header.matchAll(/^parent ([0-9a-f]+)$/gm)].map((m) => m[1]);
+  return parents.length > 1 && parents[1] === headSha;
 }
 
-// src/node/seatbelt.ts
-import { execFileSync as execFileSync3 } from "child_process";
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "fs";
-import { homedir } from "os";
-import { dirname as dirname2, isAbsolute as isAbsolute2, join as join3, resolve as resolve2 } from "path";
+// src/node/ship.ts
+import { execFileSync as execFileSync2 } from "child_process";
+import { readdirSync, readFileSync, statSync } from "fs";
+import { basename, join, relative, resolve, sep } from "path";
+import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { dirname } from "path";
 
-// src/core/ship/secrets.ts
-var KEY_KINDS = [
-  { id: "openrouter", name: "OpenRouter API key", re: /\bsk-or-v1-[a-f0-9]{48,}\b/g, env: "OPENROUTER_API_KEY", rotate: "https://openrouter.ai/settings/keys" },
-  { id: "anthropic", name: "Anthropic (Claude) API key", re: /\bsk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{30,}/g, env: "ANTHROPIC_API_KEY", rotate: "https://console.anthropic.com/settings/keys" },
-  { id: "openai", name: "OpenAI API key", re: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g, env: "OPENAI_API_KEY", rotate: "https://platform.openai.com/api-keys" },
-  { id: "stripe", name: "Stripe secret key", re: /\b(?:sk|rk)_live_[A-Za-z0-9]{20,}/g, env: "STRIPE_SECRET_KEY", rotate: "https://dashboard.stripe.com/apikeys" },
-  { id: "stripe-test", name: "Stripe test secret key", re: /\b(?:sk|rk)_test_[A-Za-z0-9]{20,}/g, env: "STRIPE_SECRET_KEY", rotate: "https://dashboard.stripe.com/test/apikeys", max: "medium" },
-  { id: "stripe-webhook", name: "Stripe webhook secret", re: /\bwhsec_[A-Za-z0-9]{24,}/g, env: "STRIPE_WEBHOOK_SECRET", rotate: "https://dashboard.stripe.com/webhooks" },
-  { id: "supabase-secret", name: "Supabase secret key", re: /\bsb_secret_[A-Za-z0-9_-]{20,}/g, env: "SUPABASE_SECRET_KEY", rotate: "Supabase dashboard \u2192 Project Settings \u2192 API Keys" },
-  { id: "aws", name: "AWS access key", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, env: "AWS_ACCESS_KEY_ID", rotate: "https://console.aws.amazon.com/iam/home#/security_credentials" },
-  { id: "github", name: "GitHub token", re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})/g, env: "GITHUB_TOKEN", rotate: "https://github.com/settings/tokens" },
-  { id: "slack", name: "Slack token", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, env: "SLACK_TOKEN", rotate: "https://api.slack.com/apps" },
-  { id: "slack-webhook", name: "Slack webhook URL", re: /https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]{20,}/g, env: "SLACK_WEBHOOK_URL", rotate: "https://api.slack.com/apps", max: "high" },
-  { id: "discord-webhook", name: "Discord webhook URL", re: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{50,}/g, env: "DISCORD_WEBHOOK_URL", rotate: "Discord \u2192 Server Settings \u2192 Integrations \u2192 Webhooks", max: "high" },
-  { id: "sendgrid", name: "SendGrid API key", re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, env: "SENDGRID_API_KEY", rotate: "https://app.sendgrid.com/settings/api_keys" },
-  { id: "resend", name: "Resend API key", re: /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}/g, env: "RESEND_API_KEY", rotate: "https://resend.com/api-keys" },
-  { id: "groq", name: "Groq API key", re: /\bgsk_[A-Za-z0-9]{40,}/g, env: "GROQ_API_KEY", rotate: "https://console.groq.com/keys" },
-  { id: "replicate", name: "Replicate API token", re: /\br8_[A-Za-z0-9]{30,}/g, env: "REPLICATE_API_TOKEN", rotate: "https://replicate.com/account/api-tokens" },
-  { id: "huggingface", name: "Hugging Face token", re: /\bhf_[A-Za-z0-9]{30,}/g, env: "HF_TOKEN", rotate: "https://huggingface.co/settings/tokens" },
-  { id: "xai", name: "xAI (Grok) API key", re: /\bxai-[A-Za-z0-9]{40,}/g, env: "XAI_API_KEY", rotate: "https://console.x.ai" },
-  { id: "twilio", name: "Twilio API key", re: /\bSK[0-9a-f]{32}\b/g, env: "TWILIO_API_KEY", rotate: "https://console.twilio.com" },
-  { id: "google", name: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}\b/g, env: "GOOGLE_API_KEY", rotate: "https://console.cloud.google.com/apis/credentials", max: "high" },
-  { id: "private-key", name: "Private key", re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, env: "PRIVATE_KEY", rotate: "wherever this key was created" },
-  { id: "database-url", name: "Database password", re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s:'"`@/]+:[^\s'"`@]{3,}@[^\s'"`]+/g, env: "DATABASE_URL", rotate: "your database provider (reset the database password)" }
-];
-var PLACEHOLDER = /x{5,}|\.\.\.|<[^>]*>|\$\{|\{\{|your[-_]?|example|placeholder|dummy|fake|sample|redacted|replace|changeme|insert|0{12,}|1234567890|abcdefghij/i;
-var LOCAL_DB = /@(localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal|db|postgres|mysql|mongo|mongodb|redis|database)(:\d+)?([/?]|$)|:(password|postgres|pass|secret|root|admin|example)@/i;
-function findKeys(line) {
-  const hits = [];
-  const taken = [];
-  for (const kind of KEY_KINDS) {
-    kind.re.lastIndex = 0;
-    for (let m = kind.re.exec(line); m; m = kind.re.exec(line)) {
-      const start = m.index;
-      const end = start + m[0].length;
-      if (taken.some(([a2, b]) => start < b && end > a2)) continue;
-      if (PLACEHOLDER.test(m[0])) continue;
-      if (kind.id === "database-url" && LOCAL_DB.test(m[0])) continue;
-      taken.push([start, end]);
-      hits.push({ kind, value: m[0], index: start });
+// src/core/ship/project.ts
+var SKIP_DIR = /(^|\/)(node_modules|bower_components|\.git|\.hg|dist|build|out|\.next|\.nuxt|\.output|\.svelte-kit|\.vercel|\.netlify|\.turbo|\.cache|\.parcel-cache|coverage|vendor|venv|\.venv|virtualenv|__pycache__|\.pytest_cache|\.mypy_cache|\.expo|\.dart_tool|\.fvm|\.symlinks|ephemeral|Pods|DerivedData|\.gradle|target|\.idea|\.vscode|\.terraform|\.wrangler|\.angular|storybook-static)(\/|$)/;
+var LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|Pipfile\.lock|uv\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|flake\.lock|deno\.lock)$/;
+var READ_EXT = /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|swift|dart|sql|rules|json|jsonc|ya?ml|toml|html?|md|mdx|ini|cfg|conf|properties|sh|bash|zsh|ps1|tf|tfvars|xml|plist|gradle|pem|key|xcprivacy|entitlements|pbxproj|swift|m|mm|arb)$/i;
+var READ_NAME = /(^|\/)(requirements[\w.-]*\.txt|\.env(\.[\w.-]+)?|\.gitignore|\.npmrc|\.yarnrc(\.yml)?|\.pypirc|Dockerfile[\w.-]*|docker-compose[\w.-]*|Procfile|firestore\.rules|storage\.rules|database\.rules\.json|\.netrc|credentials|config|id_rsa|id_ed25519|id_ecdsa)$/i;
+var NAME_ONLY = /\.(sqlite3?|db|db3|p12|pfx|jks|keystore|bak|dump|backup)$/i;
+var MINIFIED = /\.min\.(js|css)$|\.map$|\.bundle\.js$|(^|\/)(chunk|vendor)[-.][\w-]+\.js$/i;
+var MAX_READ_BYTES = 400 * 1024;
+var MAX_FILES = 4e3;
+function wanted(path) {
+  if (/^(.*\/)?\.vscode\/(mcp\.json|x\.ts)$/.test(path) && !SKIP_DIR.test(path.replace(/(^|\/)\.vscode\/[^/]+$/, ""))) return path.endsWith("mcp.json") ? "read" : "name";
+  if (SKIP_DIR.test(path) || LOCKFILE.test(path) || MINIFIED.test(path)) return "skip";
+  if (NAME_ONLY.test(path)) return "name";
+  if (READ_EXT.test(path) || READ_NAME.test(path)) return "read";
+  return "skip";
+}
+var isEnvFile = (p) => /(^|\/)\.env(\.[\w.-]+)?$/.test(p);
+var isEnvTemplate = (p) => /\.(example|sample|template|dist|defaults|tmpl|tpl)$|\.env\.(example|sample|template)/i.test(p);
+var isTest = (p) => /(^|\/)(__tests__|__mocks__|tests?|spec|specs|fixtures?|mocks?|e2e|cypress|playwright|examples?|samples?|demo|docs?)\/|\.(test|spec|stories|story)\.[\w]+$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i.test(p);
+var isDocs = (p) => /\.(md|mdx)$/i.test(p);
+var SERVER_PATH = /(^|\/)(api|server|servers|backend|functions|lambda|lambdas|edge-functions|workers?|cron|jobs|scripts|routes\/api|app\/api|pages\/api|server\/api|netlify\/functions|supabase\/functions|convex|trpc|actions)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(middleware|route|server|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
+var HARD_SERVER_PATH = /^(api|server|backend|functions)\/|(^|\/)(supabase\/functions|netlify\/functions|pages\/api|app\/api|routes\/api|server\/api|src\/server)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(src\/)?(middleware|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
+var CLIENT_PATH = /(^|\/)(public|static|www|assets)\/.*\.(m?js|html?)$|\.(html?|vue|svelte)$|(^|\/)(components|hooks|contexts?|stores?|ui|views|screens|widgets)\//i;
+var APP_PATH = /\.dart$|(^|\/)(android\/)?app\/src\/(main|release)\/|(^|\/)ios\/.*\.(swift|m|mm|plist|xcprivacy)$|\.swift$|(^|\/)app\.(json|config\.[jt]s)$|(^|\/)(android|ios)\//;
+var NOT_APP = /^(functions|server|backend|api|supabase|cloud-functions|firebase\/functions)\/|(^|\/)(test|integration_test|test_driver|fastlane)\/|\.(gradle|kts|properties|pbxproj|podspec|rb|lock|sh|yml|yaml)$|(^|\/)(Podfile|Gemfile|gradlew)$/;
+var isAppFile = (path, stack) => stack.app && (APP_PATH.test(path) || stack.mobile && /\.[jt]sx?$/.test(path) && !/(^|\/)(scripts|server|api)\/|\.config\.[jt]s$/.test(path)) && !NOT_APP.test(path);
+function detectStack(files) {
+  const deps = /* @__PURE__ */ new Set();
+  for (const f of files) {
+    if (!/(^|\/)package\.json$/.test(f.path) || /(^|\/)node_modules\//.test(f.path)) continue;
+    try {
+      const pkg = JSON.parse(f.text);
+      for (const k of ["dependencies", "devDependencies", "peerDependencies"]) for (const d of Object.keys(pkg[k] ?? {})) deps.add(d);
+    } catch {
     }
   }
-  return hits;
+  const pubspec = files.filter((f) => /(^|\/)pubspec\.yaml$/.test(f.path)).map((f) => f.text).join("\n");
+  const flutter = /^\s*flutter\s*:\s*$|sdk:\s*flutter/m.test(pubspec);
+  const dart = (...names) => names.some((n) => new RegExp(`^\\s+${n}\\s*:`, "m").test(pubspec));
+  const py = files.filter((f) => /(^|\/)(requirements[\w-]*\.txt|pyproject\.toml|Pipfile)$/.test(f.path)).map((f) => f.text.toLowerCase()).join("\n");
+  const has2 = (...names) => names.some((n) => deps.has(n) || [...deps].some((d) => d.startsWith(n + "/")));
+  const anyPath = (re) => files.some((f) => re.test(f.path));
+  const stack = {
+    next: has2("next"),
+    spa: has2("vite", "react-scripts", "@vitejs/plugin-react", "parcel", "@angular/core") && !has2("next", "@sveltejs/kit", "nuxt", "@remix-run/node", "astro"),
+    mobile: has2("expo", "react-native"),
+    supabase: has2("@supabase") || has2("@supabase/supabase-js") || dart("supabase_flutter", "supabase") || anyPath(/(^|\/)supabase\/(config\.toml|migrations\/)/) || py.includes("supabase"),
+    firebase: has2("firebase", "firebase-admin", "@react-native-firebase/app") || dart("firebase_core") || anyPath(/(^|\/)(firebase\.json|firestore\.rules|\.firebaserc)$/),
+    stripe: has2("stripe", "@stripe/stripe-js", "@stripe/stripe-react-native") || dart("flutter_stripe") || py.includes("stripe"),
+    ai: has2("openai", "@anthropic-ai/sdk", "ai", "@ai-sdk", "@google/generative-ai", "@google/genai", "groq-sdk", "replicate", "@mistralai/mistralai") || dart("google_generative_ai", "dart_openai", "firebase_ai", "firebase_vertexai", "openai_dart", "anthropic_sdk_dart") || /openai|anthropic|google-generativeai|langchain/.test(py),
+    flutter,
+    android: anyPath(/(^|\/)src\/main\/AndroidManifest\.xml$/),
+    ios: anyPath(/(^|\/)(Info\.plist|project\.pbxproj)$/) && anyPath(/(^|\/)ios\/|\.xcodeproj\/|\.swift$/),
+    app: false,
+    names: []
+  };
+  stack.app = stack.mobile || flutter || (stack.android || stack.ios) && !stack.next && !stack.spa;
+  const label = [
+    [stack.next, "Next.js"],
+    [has2("vite"), "Vite"],
+    [has2("react-scripts"), "Create React App"],
+    [has2("@sveltejs/kit"), "SvelteKit"],
+    [has2("nuxt"), "Nuxt"],
+    [has2("astro"), "Astro"],
+    [has2("@remix-run/node", "@remix-run/react"), "Remix"],
+    [has2("expo"), "Expo"],
+    [has2("react-native") && !has2("expo"), "React Native"],
+    [flutter, "Flutter"],
+    [stack.android && !flutter && !stack.mobile, "Android"],
+    [stack.ios && !flutter && !stack.mobile, "iOS"],
+    [has2("express"), "Express"],
+    [/django/.test(py), "Django"],
+    [/flask/.test(py), "Flask"],
+    [/fastapi/.test(py), "FastAPI"],
+    [stack.supabase, "Supabase"],
+    [stack.firebase, "Firebase"],
+    [has2("@prisma/client", "prisma"), "Prisma"],
+    [has2("drizzle-orm"), "Drizzle"],
+    [stack.stripe, "Stripe"],
+    [has2("@clerk/nextjs", "@clerk/clerk-react"), "Clerk"],
+    [has2("next-auth", "@auth/core"), "Auth.js"],
+    [stack.ai, "AI APIs"]
+  ];
+  stack.names = label.filter(([on]) => on).map(([, n]) => n);
+  return stack;
 }
-function jwtRole(token) {
-  const part = token.split(".")[1];
-  if (!part) return void 0;
-  try {
-    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - part.length % 4) % 4));
-    const payload = JSON.parse(json);
-    return typeof payload.role === "string" ? payload.role : void 0;
-  } catch {
-    return void 0;
-  }
+function sideOf(path, text, stack) {
+  const head = text.slice(0, 400);
+  if (/^\s*(['"])use server\1/m.test(head)) return "server";
+  if (/^\s*(['"])use client\1/m.test(head)) return "client";
+  if (stack.app && isAppFile(path, stack)) return "client";
+  if (/(^|\/)(vite|next|nuxt|svelte|astro|tailwind|postcss|webpack|rollup|eslint|babel|jest|vitest|playwright|drizzle|prisma)\.config\.[\w]+$/.test(path)) return "server";
+  if (HARD_SERVER_PATH.test(path)) return "server";
+  if ((stack.spa || stack.mobile) && /(^|\/)(src|app|lib|utils|services)\/.*\.[jt]sx?$/.test(path)) return "client";
+  if (SERVER_PATH.test(path)) return "server";
+  if (stack.mobile && /\.[jt]sx?$/.test(path)) return "client";
+  if (CLIENT_PATH.test(path)) return "client";
+  if (/\.(jsx|tsx)$/.test(path) && !stack.next) return "client";
+  return "unknown";
 }
-var JWT = /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
-function mask(value) {
-  if (value.includes("://")) return value.replace(/:\/\/([^:]+):[^@]+@/, "://$1:\u2022\u2022\u2022\u2022\u2022\u2022@");
-  return `${value.slice(0, Math.min(8, Math.floor(value.length / 4)))}\u2022\u2022\u2022\u2022\u2022\u2022`;
+function ignoresEnv(files) {
+  const gi = files.filter((f) => /(^|\/)\.gitignore$/.test(f.path)).map((f) => f.text).join("\n");
+  return /^\s*(\/?\*{0,2}\/?\.env[\w.*-]*|\*\.env|\.env\*?)\s*$/m.test(gi);
 }
-function maskLine(line, values) {
-  let out = line;
-  for (const v of values) out = out.split(v).join(mask(v));
-  out = out.trim();
-  return out.length > 160 ? out.slice(0, 157) + "\u2026" : out;
-}
-var GENERIC_SECRET = /\b([A-Za-z_$][\w$]*?(?:secret|password|passwd|pwd|api_?key|apikey|access_?token|auth_?token|private_?key|client_?secret)[\w$]*)\s*[:=]\s*["'`]([^"'`\s]{12,})["'`]/gi;
-function looksRandom(v) {
-  if (PLACEHOLDER.test(v)) return false;
-  if (/^[A-Z][A-Z0-9_]+$/.test(v)) return false;
-  if (/^(https?:|\/|\.\/|[\w-]+\.(com|io|dev|app)\b)/.test(v)) return false;
-  if (/^[a-z]+([-_][a-z]+)+$/i.test(v)) return false;
-  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length;
-  return kinds >= 2 && /\d/.test(v);
-}
-
-// src/core/seatbelt.ts
-var RM_TARGET = String.raw`(\/|\/\*|~|~\/|~\/\*|\$HOME|\$\{HOME\}|\*|\.|\.\/|\.\/\*|\.\.|\.\.\/|\.git|\.git\/|[A-Za-z]:\\?|C:\\Windows\S*|\/(etc|usr|var|bin|boot|home|Users|System)\S*)`;
-var COMMAND_RULES = [
-  {
-    id: "rm-everything",
-    test: new RegExp(String.raw`\brm\s+(-[a-zA-Z]*\s+)*(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\s+(--\s+)?${RM_TARGET}(\s|;|&|\||$)`),
-    why: "This deletes a whole folder tree (the project, your home folder or the system) and it can\u2019t be undone."
-  },
-  {
-    id: "rm-everything",
-    test: /\bRemove-Item\b(?=.*-Recurse)(?=.*-Force)[^|;]*\s(['"]?)(~|\$HOME|\$env:USERPROFILE|[A-Za-z]:\\?|\.|\*|\.git)\1(\s|$)/i,
-    why: "This deletes a whole folder tree and it can\u2019t be undone."
-  },
-  { id: "disk-wipe", test: /\bmkfs(\.\w+)?\s|\bdd\s+[^|;]*of=\/dev\/(sd|nvme|disk|hd)|\bformat\s+[A-Za-z]:|\bdiskpart\b|:\(\)\s*\{\s*:\|:&\s*\};:/, why: "This can wipe a disk or freeze the machine." },
-  { id: "force-push", test: /\bgit\s+push\b[^;&|]*\s(--force(?!-with-lease|-if-includes)\b|-f\b|\+\S+)/, why: "A force push rewrites history on the remote and can delete other people\u2019s work." },
-  { id: "delete-remote-branch", test: /\bgit\s+push\b[^;&|]*\s(--delete\b|-d\b|\S+\s+:\S+)/, why: "This deletes a branch on the remote." },
-  { id: "discard-work", test: /\bgit\s+(reset\s+[^;&|]*--hard|clean\s+-[a-zA-Z]*f|checkout\s+(--\s+)?\.(\s|$)|restore\s+(--\s+|--worktree\s+)?\.(\s|$)|stash\s+(drop|clear))/, why: "This throws away uncommitted work, which git can\u2019t get back." },
-  { id: "rewrite-history", test: /\bgit\s+(filter-branch|filter-repo)\b|\bgit\s+update-ref\s+-d\b|\bgit\s+reflog\s+expire\b/, why: "This rewrites or deletes git history." },
-  { id: "skip-hooks", test: /\bgit\s+(commit|push|merge|rebase)\b[^;&|]*\s--no-verify\b|\bHUSKY=0\b/, why: "--no-verify skips the project\u2019s hooks, which usually run the tests and checks." },
-  {
-    id: "drop-data",
-    test: /\b(DROP\s+(DATABASE|SCHEMA|TABLE)|TRUNCATE\s+(TABLE\s+)?\w|DELETE\s+FROM\s+\w+\s*(;|"|'|$))|\bdropdb\b|\bFLUSHALL\b|\bFLUSHDB\b|\bprisma\s+(migrate\s+reset|db\s+push\b[^;&|]*--(force-reset|accept-data-loss))|\bsupabase\s+db\s+reset\b[^;&|]*--(linked|db-url)|\brails\s+db:(drop|reset|schema:load)|\bmanage\.py\s+flush\b|\bdrizzle-kit\s+drop\b|\bmongo\w*\b[^;&|]*dropDatabase/i,
-    why: "This deletes data from a database. If it points at a real database, the data is gone."
-  },
-  { id: "destroy-infra", test: /\bterraform\s+(destroy|apply\b[^;&|]*-auto-approve)|\bpulumi\s+destroy|\bkubectl\s+delete\b|\baws\s+s3\s+(rb|rm\b[^;&|]*--recursive)|\baws\s+\w+\s+(delete|terminate)-|\bgcloud\b[^;&|]*\sdelete\b|\baz\s+\w+(\s+\w+)?\s+delete\b|\b(fly|flyctl)\s+(apps\s+)?destroy|\bheroku\s+apps:destroy|\bvercel\s+(remove|rm)\b|\bnetlify\s+sites:delete|\bfirebase\s+(firestore:delete|database:remove|projects:delete)/, why: "This deletes cloud resources or applies infrastructure changes with no review." },
-  { id: "publish", test: /\b(npm|pnpm|bun)\s+publish\b|\byarn\s+(npm\s+)?publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bpoetry\s+publish\b|\bgem\s+push\b|\bdocker\s+push\b|\bgh\s+release\s+create\b|\bvercel\b[^;&|]*\s--prod\b|\bnetlify\s+deploy\b[^;&|]*--prod\b|\bfirebase\s+deploy\b|\bfly(ctl)?\s+deploy\b|\bwrangler\s+(deploy|publish)\b|\beas\s+submit\b/, why: "This publishes or deploys to real users. That should be a person\u2019s decision." },
-  { id: "pipe-to-shell", test: /\b(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|;]*\|\s*iex\b|\biex\s*\(\s*(iwr|irm|New-Object\s+Net\.WebClient)/i, why: "This downloads a script from the internet and runs it without anyone reading it." },
-  {
-    id: "read-secrets",
-    test: /\b(cat|less|more|head|tail|bat|type|Get-Content|gc|nl|strings|xxd|od|base64)\s+([^|;&]*[\s/\\'"])?(\.env(\.[\w-]+)?|id_(rsa|ed25519|ecdsa|dsa)|\.npmrc|\.pypirc|\.netrc|credentials(\.json)?|\.aws[\\/]\w+|\.ssh[\\/]\S+|service[-_]?account[\w-]*\.json|\.pgpass)(['"\s]|$)/i,
-    unless: /\.env\.(example|sample|template|defaults?|dist)\b|\.pub\b/i,
-    why: "This prints a file full of secrets (API keys, passwords, SSH keys) into the AI conversation, where it gets logged and sent to the model provider."
-  },
-  { id: "read-secrets", test: /^\s*(printenv|env|set|Get-ChildItem\s+env:|gci\s+env:|dir\s+env:)\s*(\||;|&|$)|\bprintenv\s*(\||$)|\benv\s*\|\s*(grep|sort|less|cat)/i, why: "This prints every environment variable, including secret keys, into the AI conversation." },
-  { id: "sudo", test: /(^|[;&|]\s*)sudo\s/, why: "This asks for admin rights on your machine." },
-  { id: "open-permissions", test: /\bchmod\s+(-R\s+)?(0?777|a\+rwx)\b|\bchown\s+-R\s+\S+\s+\/(\s|$)/, why: "This makes files writable by every user on the machine." },
-  { id: "kill-everything", test: /\bkill\s+-9\s+-1\b|\bkillall\s+-9\b|\bpkill\s+-9\s+-u\b|\bshutdown\b|\breboot\b|\bStop-Computer\b|\bRestart-Computer\b/, why: "This stops every process or shuts the machine down." }
-];
 
 // src/core/packages.ts
 var POPULAR_NPM = new Set(
@@ -2480,123 +2034,6 @@ function importsOf(text) {
     }
   });
   return out;
-}
-
-// src/node/git.ts
-import { readFileSync, realpathSync, writeFileSync } from "fs";
-import { isAbsolute, join, relative } from "path";
-import { execFileSync } from "child_process";
-
-// src/node/ship.ts
-import { execFileSync as execFileSync2 } from "child_process";
-import { readdirSync, readFileSync as readFileSync2, statSync } from "fs";
-import { basename, join as join2, relative as relative2, resolve, sep } from "path";
-import { existsSync, mkdirSync, writeFileSync as writeFileSync2 } from "fs";
-import { dirname } from "path";
-
-// src/core/ship/project.ts
-var SKIP_DIR = /(^|\/)(node_modules|bower_components|\.git|\.hg|dist|build|out|\.next|\.nuxt|\.output|\.svelte-kit|\.vercel|\.netlify|\.turbo|\.cache|\.parcel-cache|coverage|vendor|venv|\.venv|virtualenv|__pycache__|\.pytest_cache|\.mypy_cache|\.expo|\.dart_tool|\.fvm|\.symlinks|ephemeral|Pods|DerivedData|\.gradle|target|\.idea|\.vscode|\.terraform|\.wrangler|\.angular|storybook-static)(\/|$)/;
-var LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|Pipfile\.lock|uv\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|flake\.lock|deno\.lock)$/;
-var READ_EXT = /\.(m?[jt]sx?|c[jt]s|vue|svelte|astro|py|rb|go|php|java|kts?|cs|rs|swift|dart|sql|rules|json|jsonc|ya?ml|toml|html?|md|mdx|ini|cfg|conf|properties|sh|bash|zsh|ps1|tf|tfvars|xml|plist|gradle|pem|key|xcprivacy|entitlements|pbxproj|swift|m|mm|arb)$/i;
-var READ_NAME = /(^|\/)(requirements[\w.-]*\.txt|\.env(\.[\w.-]+)?|\.gitignore|\.npmrc|\.yarnrc(\.yml)?|\.pypirc|Dockerfile[\w.-]*|docker-compose[\w.-]*|Procfile|firestore\.rules|storage\.rules|database\.rules\.json|\.netrc|credentials|config|id_rsa|id_ed25519|id_ecdsa)$/i;
-var NAME_ONLY = /\.(sqlite3?|db|db3|p12|pfx|jks|keystore|bak|dump|backup)$/i;
-var MINIFIED = /\.min\.(js|css)$|\.map$|\.bundle\.js$|(^|\/)(chunk|vendor)[-.][\w-]+\.js$/i;
-var MAX_READ_BYTES = 400 * 1024;
-var MAX_FILES = 4e3;
-function wanted(path) {
-  if (/^(.*\/)?\.vscode\/(mcp\.json|x\.ts)$/.test(path) && !SKIP_DIR.test(path.replace(/(^|\/)\.vscode\/[^/]+$/, ""))) return path.endsWith("mcp.json") ? "read" : "name";
-  if (SKIP_DIR.test(path) || LOCKFILE.test(path) || MINIFIED.test(path)) return "skip";
-  if (NAME_ONLY.test(path)) return "name";
-  if (READ_EXT.test(path) || READ_NAME.test(path)) return "read";
-  return "skip";
-}
-var isEnvFile = (p) => /(^|\/)\.env(\.[\w.-]+)?$/.test(p);
-var isEnvTemplate = (p) => /\.(example|sample|template|dist|defaults|tmpl|tpl)$|\.env\.(example|sample|template)/i.test(p);
-var isTest = (p) => /(^|\/)(__tests__|__mocks__|tests?|spec|specs|fixtures?|mocks?|e2e|cypress|playwright|examples?|samples?|demo|docs?)\/|\.(test|spec|stories|story)\.[\w]+$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i.test(p);
-var isDocs = (p) => /\.(md|mdx)$/i.test(p);
-var SERVER_PATH = /(^|\/)(api|server|servers|backend|functions|lambda|lambdas|edge-functions|workers?|cron|jobs|scripts|routes\/api|app\/api|pages\/api|server\/api|netlify\/functions|supabase\/functions|convex|trpc|actions)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(middleware|route|server|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
-var HARD_SERVER_PATH = /^(api|server|backend|functions)\/|(^|\/)(supabase\/functions|netlify\/functions|pages\/api|app\/api|routes\/api|server\/api|src\/server)\/|\.server\.[jt]sx?$|(^|\/)\+(page|layout)\.server\.[jt]s$|(^|\/)\+server\.[jt]s$|(^|\/)(src\/)?(middleware|instrumentation)\.[jt]s$|\.(py|rb|go|php|java|kt|cs|rs)$/i;
-var CLIENT_PATH = /(^|\/)(public|static|www|assets)\/.*\.(m?js|html?)$|\.(html?|vue|svelte)$|(^|\/)(components|hooks|contexts?|stores?|ui|views|screens|widgets)\//i;
-var APP_PATH = /\.dart$|(^|\/)(android\/)?app\/src\/(main|release)\/|(^|\/)ios\/.*\.(swift|m|mm|plist|xcprivacy)$|\.swift$|(^|\/)app\.(json|config\.[jt]s)$|(^|\/)(android|ios)\//;
-var NOT_APP = /^(functions|server|backend|api|supabase|cloud-functions|firebase\/functions)\/|(^|\/)(test|integration_test|test_driver|fastlane)\/|\.(gradle|kts|properties|pbxproj|podspec|rb|lock|sh|yml|yaml)$|(^|\/)(Podfile|Gemfile|gradlew)$/;
-var isAppFile = (path, stack) => stack.app && (APP_PATH.test(path) || stack.mobile && /\.[jt]sx?$/.test(path) && !/(^|\/)(scripts|server|api)\/|\.config\.[jt]s$/.test(path)) && !NOT_APP.test(path);
-function detectStack(files) {
-  const deps = /* @__PURE__ */ new Set();
-  for (const f of files) {
-    if (!/(^|\/)package\.json$/.test(f.path) || /(^|\/)node_modules\//.test(f.path)) continue;
-    try {
-      const pkg = JSON.parse(f.text);
-      for (const k of ["dependencies", "devDependencies", "peerDependencies"]) for (const d of Object.keys(pkg[k] ?? {})) deps.add(d);
-    } catch {
-    }
-  }
-  const pubspec = files.filter((f) => /(^|\/)pubspec\.yaml$/.test(f.path)).map((f) => f.text).join("\n");
-  const flutter = /^\s*flutter\s*:\s*$|sdk:\s*flutter/m.test(pubspec);
-  const dart = (...names) => names.some((n) => new RegExp(`^\\s+${n}\\s*:`, "m").test(pubspec));
-  const py = files.filter((f) => /(^|\/)(requirements[\w-]*\.txt|pyproject\.toml|Pipfile)$/.test(f.path)).map((f) => f.text.toLowerCase()).join("\n");
-  const has2 = (...names) => names.some((n) => deps.has(n) || [...deps].some((d) => d.startsWith(n + "/")));
-  const anyPath = (re) => files.some((f) => re.test(f.path));
-  const stack = {
-    next: has2("next"),
-    spa: has2("vite", "react-scripts", "@vitejs/plugin-react", "parcel", "@angular/core") && !has2("next", "@sveltejs/kit", "nuxt", "@remix-run/node", "astro"),
-    mobile: has2("expo", "react-native"),
-    supabase: has2("@supabase") || has2("@supabase/supabase-js") || dart("supabase_flutter", "supabase") || anyPath(/(^|\/)supabase\/(config\.toml|migrations\/)/) || py.includes("supabase"),
-    firebase: has2("firebase", "firebase-admin", "@react-native-firebase/app") || dart("firebase_core") || anyPath(/(^|\/)(firebase\.json|firestore\.rules|\.firebaserc)$/),
-    stripe: has2("stripe", "@stripe/stripe-js", "@stripe/stripe-react-native") || dart("flutter_stripe") || py.includes("stripe"),
-    ai: has2("openai", "@anthropic-ai/sdk", "ai", "@ai-sdk", "@google/generative-ai", "@google/genai", "groq-sdk", "replicate", "@mistralai/mistralai") || dart("google_generative_ai", "dart_openai", "firebase_ai", "firebase_vertexai", "openai_dart", "anthropic_sdk_dart") || /openai|anthropic|google-generativeai|langchain/.test(py),
-    flutter,
-    android: anyPath(/(^|\/)src\/main\/AndroidManifest\.xml$/),
-    ios: anyPath(/(^|\/)(Info\.plist|project\.pbxproj)$/) && anyPath(/(^|\/)ios\/|\.xcodeproj\/|\.swift$/),
-    app: false,
-    names: []
-  };
-  stack.app = stack.mobile || flutter || (stack.android || stack.ios) && !stack.next && !stack.spa;
-  const label = [
-    [stack.next, "Next.js"],
-    [has2("vite"), "Vite"],
-    [has2("react-scripts"), "Create React App"],
-    [has2("@sveltejs/kit"), "SvelteKit"],
-    [has2("nuxt"), "Nuxt"],
-    [has2("astro"), "Astro"],
-    [has2("@remix-run/node", "@remix-run/react"), "Remix"],
-    [has2("expo"), "Expo"],
-    [has2("react-native") && !has2("expo"), "React Native"],
-    [flutter, "Flutter"],
-    [stack.android && !flutter && !stack.mobile, "Android"],
-    [stack.ios && !flutter && !stack.mobile, "iOS"],
-    [has2("express"), "Express"],
-    [/django/.test(py), "Django"],
-    [/flask/.test(py), "Flask"],
-    [/fastapi/.test(py), "FastAPI"],
-    [stack.supabase, "Supabase"],
-    [stack.firebase, "Firebase"],
-    [has2("@prisma/client", "prisma"), "Prisma"],
-    [has2("drizzle-orm"), "Drizzle"],
-    [stack.stripe, "Stripe"],
-    [has2("@clerk/nextjs", "@clerk/clerk-react"), "Clerk"],
-    [has2("next-auth", "@auth/core"), "Auth.js"],
-    [stack.ai, "AI APIs"]
-  ];
-  stack.names = label.filter(([on]) => on).map(([, n]) => n);
-  return stack;
-}
-function sideOf(path, text, stack) {
-  const head = text.slice(0, 400);
-  if (/^\s*(['"])use server\1/m.test(head)) return "server";
-  if (/^\s*(['"])use client\1/m.test(head)) return "client";
-  if (stack.app && isAppFile(path, stack)) return "client";
-  if (/(^|\/)(vite|next|nuxt|svelte|astro|tailwind|postcss|webpack|rollup|eslint|babel|jest|vitest|playwright|drizzle|prisma)\.config\.[\w]+$/.test(path)) return "server";
-  if (HARD_SERVER_PATH.test(path)) return "server";
-  if ((stack.spa || stack.mobile) && /(^|\/)(src|app|lib|utils|services)\/.*\.[jt]sx?$/.test(path)) return "client";
-  if (SERVER_PATH.test(path)) return "server";
-  if (stack.mobile && /\.[jt]sx?$/.test(path)) return "client";
-  if (CLIENT_PATH.test(path)) return "client";
-  if (/\.(jsx|tsx)$/.test(path) && !stack.next) return "client";
-  return "unknown";
-}
-function ignoresEnv(files) {
-  const gi = files.filter((f) => /(^|\/)\.gitignore$/.test(f.path)).map((f) => f.text).join("\n");
-  return /^\s*(\/?\*{0,2}\/?\.env[\w.*-]*|\*\.env|\.env\*?)\s*$/m.test(gi);
 }
 
 // src/core/ship/extra.ts
@@ -3539,11 +2976,11 @@ function lineOf(f, re) {
   const i = f.lines.findIndex((l) => re.test(l));
   return i < 0 ? void 0 : i + 1;
 }
-function mask2(text) {
+function mask(text) {
   return text.replace(/((?:password|passwd|secret|token|api_?key|key|PRIVATE|SERVICE_ROLE)[\w]*["']?\s*(?:=|:|\()\s*["']?)([^"'\s,)]{3,})/gi, "$1\u2022\u2022\u2022\u2022\u2022\u2022").replace(/^(\s*[A-Z_][A-Z0-9_]*\s*=\s*)\S+/, "$1\u2022\u2022\u2022\u2022\u2022\u2022");
 }
 function make(f, line, severity, x) {
-  return { check: "mobile", severity, path: f.path, line, excerpt: line ? mask2(f.lines[line - 1]?.trim().slice(0, 160) ?? "") : void 0, ...x };
+  return { check: "mobile", severity, path: f.path, line, excerpt: line ? mask(f.lines[line - 1]?.trim().slice(0, 160) ?? "") : void 0, ...x };
 }
 function element(f, start) {
   let out = "";
@@ -4079,6 +3516,82 @@ function runAnything(f, line, how) {
     line,
     confidence: "sure"
   };
+}
+
+// src/core/ship/secrets.ts
+var KEY_KINDS = [
+  { id: "openrouter", name: "OpenRouter API key", re: /\bsk-or-v1-[a-f0-9]{48,}\b/g, env: "OPENROUTER_API_KEY", rotate: "https://openrouter.ai/settings/keys" },
+  { id: "anthropic", name: "Anthropic (Claude) API key", re: /\bsk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{30,}/g, env: "ANTHROPIC_API_KEY", rotate: "https://console.anthropic.com/settings/keys" },
+  { id: "openai", name: "OpenAI API key", re: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g, env: "OPENAI_API_KEY", rotate: "https://platform.openai.com/api-keys" },
+  { id: "stripe", name: "Stripe secret key", re: /\b(?:sk|rk)_live_[A-Za-z0-9]{20,}/g, env: "STRIPE_SECRET_KEY", rotate: "https://dashboard.stripe.com/apikeys" },
+  { id: "stripe-test", name: "Stripe test secret key", re: /\b(?:sk|rk)_test_[A-Za-z0-9]{20,}/g, env: "STRIPE_SECRET_KEY", rotate: "https://dashboard.stripe.com/test/apikeys", max: "medium" },
+  { id: "stripe-webhook", name: "Stripe webhook secret", re: /\bwhsec_[A-Za-z0-9]{24,}/g, env: "STRIPE_WEBHOOK_SECRET", rotate: "https://dashboard.stripe.com/webhooks" },
+  { id: "supabase-secret", name: "Supabase secret key", re: /\bsb_secret_[A-Za-z0-9_-]{20,}/g, env: "SUPABASE_SECRET_KEY", rotate: "Supabase dashboard \u2192 Project Settings \u2192 API Keys" },
+  { id: "aws", name: "AWS access key", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, env: "AWS_ACCESS_KEY_ID", rotate: "https://console.aws.amazon.com/iam/home#/security_credentials" },
+  { id: "github", name: "GitHub token", re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})/g, env: "GITHUB_TOKEN", rotate: "https://github.com/settings/tokens" },
+  { id: "slack", name: "Slack token", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, env: "SLACK_TOKEN", rotate: "https://api.slack.com/apps" },
+  { id: "slack-webhook", name: "Slack webhook URL", re: /https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]{20,}/g, env: "SLACK_WEBHOOK_URL", rotate: "https://api.slack.com/apps", max: "high" },
+  { id: "discord-webhook", name: "Discord webhook URL", re: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{50,}/g, env: "DISCORD_WEBHOOK_URL", rotate: "Discord \u2192 Server Settings \u2192 Integrations \u2192 Webhooks", max: "high" },
+  { id: "sendgrid", name: "SendGrid API key", re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, env: "SENDGRID_API_KEY", rotate: "https://app.sendgrid.com/settings/api_keys" },
+  { id: "resend", name: "Resend API key", re: /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}/g, env: "RESEND_API_KEY", rotate: "https://resend.com/api-keys" },
+  { id: "groq", name: "Groq API key", re: /\bgsk_[A-Za-z0-9]{40,}/g, env: "GROQ_API_KEY", rotate: "https://console.groq.com/keys" },
+  { id: "replicate", name: "Replicate API token", re: /\br8_[A-Za-z0-9]{30,}/g, env: "REPLICATE_API_TOKEN", rotate: "https://replicate.com/account/api-tokens" },
+  { id: "huggingface", name: "Hugging Face token", re: /\bhf_[A-Za-z0-9]{30,}/g, env: "HF_TOKEN", rotate: "https://huggingface.co/settings/tokens" },
+  { id: "xai", name: "xAI (Grok) API key", re: /\bxai-[A-Za-z0-9]{40,}/g, env: "XAI_API_KEY", rotate: "https://console.x.ai" },
+  { id: "twilio", name: "Twilio API key", re: /\bSK[0-9a-f]{32}\b/g, env: "TWILIO_API_KEY", rotate: "https://console.twilio.com" },
+  { id: "google", name: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}\b/g, env: "GOOGLE_API_KEY", rotate: "https://console.cloud.google.com/apis/credentials", max: "high" },
+  { id: "private-key", name: "Private key", re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, env: "PRIVATE_KEY", rotate: "wherever this key was created" },
+  { id: "database-url", name: "Database password", re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s:'"`@/]+:[^\s'"`@]{3,}@[^\s'"`]+/g, env: "DATABASE_URL", rotate: "your database provider (reset the database password)" }
+];
+var PLACEHOLDER = /x{5,}|\.\.\.|<[^>]*>|\$\{|\{\{|your[-_]?|example|placeholder|dummy|fake|sample|redacted|replace|changeme|insert|0{12,}|1234567890|abcdefghij/i;
+var LOCAL_DB = /@(localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal|db|postgres|mysql|mongo|mongodb|redis|database)(:\d+)?([/?]|$)|:(password|postgres|pass|secret|root|admin|example)@/i;
+function findKeys(line) {
+  const hits = [];
+  const taken = [];
+  for (const kind of KEY_KINDS) {
+    kind.re.lastIndex = 0;
+    for (let m = kind.re.exec(line); m; m = kind.re.exec(line)) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (taken.some(([a2, b]) => start < b && end > a2)) continue;
+      if (PLACEHOLDER.test(m[0])) continue;
+      if (kind.id === "database-url" && LOCAL_DB.test(m[0])) continue;
+      taken.push([start, end]);
+      hits.push({ kind, value: m[0], index: start });
+    }
+  }
+  return hits;
+}
+function jwtRole(token) {
+  const part = token.split(".")[1];
+  if (!part) return void 0;
+  try {
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - part.length % 4) % 4));
+    const payload = JSON.parse(json);
+    return typeof payload.role === "string" ? payload.role : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var JWT = /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
+function mask2(value) {
+  if (value.includes("://")) return value.replace(/:\/\/([^:]+):[^@]+@/, "://$1:\u2022\u2022\u2022\u2022\u2022\u2022@");
+  return `${value.slice(0, Math.min(8, Math.floor(value.length / 4)))}\u2022\u2022\u2022\u2022\u2022\u2022`;
+}
+function maskLine(line, values) {
+  let out = line;
+  for (const v of values) out = out.split(v).join(mask2(v));
+  out = out.trim();
+  return out.length > 160 ? out.slice(0, 157) + "\u2026" : out;
+}
+var GENERIC_SECRET = /\b([A-Za-z_$][\w$]*?(?:secret|password|passwd|pwd|api_?key|apikey|access_?token|auth_?token|private_?key|client_?secret)[\w$]*)\s*[:=]\s*["'`]([^"'`\s]{12,})["'`]/gi;
+function looksRandom(v) {
+  if (PLACEHOLDER.test(v)) return false;
+  if (/^[A-Z][A-Z0-9_]+$/.test(v)) return false;
+  if (/^(https?:|\/|\.\/|[\w-]+\.(com|io|dev|app)\b)/.test(v)) return false;
+  if (/^[a-z]+([-_][a-z]+)+$/i.test(v)) return false;
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length;
+  return kinds >= 2 && /\d/.test(v);
 }
 
 // src/core/ship/checks.ts
@@ -4761,7 +4274,7 @@ function confidenceOf(f) {
 
 // src/core/ship/index.ts
 var SEVERITY_ORDER = ["critical", "high", "medium", "low"];
-var IGNORE2 = /reviewmap-ignore\b/;
+var IGNORE = /reviewmap-ignore\b/;
 var COST = { critical: 30, high: 12, medium: 5, low: 1 };
 var SHIP_LABEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 function dedupeNotes(notes) {
@@ -4793,7 +4306,7 @@ function runShip(project, config2 = loadConfig(project.files.find((f) => f.path 
   const ignoredLine = (f) => {
     const file = f.path ? byPath.get(f.path) : void 0;
     if (!file || !f.line) return false;
-    return IGNORE2.test(file.lines[f.line - 1] ?? "") || IGNORE2.test(file.lines[f.line - 2] ?? "");
+    return IGNORE.test(file.lines[f.line - 1] ?? "") || IGNORE.test(file.lines[f.line - 2] ?? "");
   };
   const findings = [];
   const checks = CHECKS.map((check) => {
@@ -4908,8 +4421,8 @@ function walk(root) {
       return;
     }
     for (const e of entries) {
-      const full = join2(dir, e.name);
-      const rel = relative2(root, full).split(sep).join("/");
+      const full = join(dir, e.name);
+      const rel = relative(root, full).split(sep).join("/");
       if (e.isDirectory()) {
         if (wanted(rel + "/x.ts") !== "skip") visit(full);
       } else if (e.isFile()) out.push(rel);
@@ -4943,9 +4456,9 @@ function collectProject(dirArg) {
     let text = "";
     if (want === "read") {
       try {
-        const full = join2(dir, path);
+        const full = join(dir, path);
         if (statSync(full).size > MAX_READ_BYTES) continue;
-        text = readFileSync2(full, "utf8");
+        text = readFileSync(full, "utf8");
         if (text.includes("\0")) continue;
       } catch {
         continue;
@@ -4959,560 +4472,6 @@ function collectProject(dirArg) {
     });
   }
   return { name: basename(dir), files, gitKnown, source: "cli" };
-}
-
-// src/node/seatbelt.ts
-function formatCheatMarkdown(r) {
-  const out = [`### Did the AI cheat? ${r.headline}`, ""];
-  for (const f of r.findings) {
-    out.push(`- **${CHEAT_LABEL[f.severity]}: ${f.title}** \`${f.path}${f.line ? `:${f.line}` : ""}\`  `, `  ${f.what}`);
-  }
-  if (r.honest.length) out.push("", ...r.honest.map((h) => `- \u2713 ${h}`));
-  return out.join("\n") + "\n";
-}
-
-// src/core/interdiff.ts
-var key = (l) => `${l.type === "add" ? "+" : "-"}${l.text.trim().replace(/\s+/g, " ")}`;
-function counts(f) {
-  const m = /* @__PURE__ */ new Map();
-  for (const h of f.hunks) for (const l of h.lines) if (l.type !== "ctx") m.set(key(l), (m.get(key(l)) ?? 0) + 1);
-  return m;
-}
-function formatDiff(files) {
-  const out = [];
-  for (const f of files) {
-    out.push(`diff --git a/${f.oldPath} b/${f.newPath}`);
-    if (f.status === "added") out.push("new file mode 100644");
-    if (f.status === "deleted") out.push("deleted file mode 100644");
-    if (f.status === "renamed") out.push(`rename from ${f.oldPath}`, `rename to ${f.newPath}`);
-    if (f.binary) {
-      out.push(`Binary files a/${f.oldPath} and b/${f.newPath} differ`);
-      continue;
-    }
-    if (!f.hunks.length) continue;
-    out.push(`--- ${f.status === "added" ? "/dev/null" : `a/${f.oldPath}`}`, `+++ ${f.status === "deleted" ? "/dev/null" : `b/${f.newPath}`}`);
-    for (const h of f.hunks) {
-      const oldCount = h.lines.filter((l) => l.type !== "add").length;
-      const newCount = h.lines.filter((l) => l.type !== "del").length;
-      out.push(`@@ -${h.oldStart},${oldCount} +${h.newStart},${newCount} @@${h.section ? ` ${h.section}` : ""}`);
-      for (const l of h.lines) out.push(`${l.type === "add" ? "+" : l.type === "del" ? "-" : " "}${l.text}`);
-    }
-  }
-  return out.length ? out.join("\n") + "\n" : "";
-}
-function sinceReview(reviewedDiff, currentDiff) {
-  const before = typeof reviewedDiff === "string" ? parseDiff(reviewedDiff) : reviewedDiff;
-  const now = typeof currentDiff === "string" ? parseDiff(currentDiff) : currentDiff;
-  const old = new Map(before.map((f) => [f.path, f]));
-  const kept = [];
-  const files = [];
-  const unchanged = [];
-  for (const f of now) {
-    const prev = old.get(f.path) ?? old.get(f.oldPath);
-    old.delete(f.path);
-    old.delete(f.oldPath);
-    if (!prev) {
-      kept.push(f);
-      files.push({ path: f.path, status: "new" });
-      continue;
-    }
-    const seen = counts(prev);
-    const isNew = (l) => {
-      if (l.type === "ctx") return false;
-      const n = seen.get(key(l)) ?? 0;
-      if (n > 0) {
-        seen.set(key(l), n - 1);
-        return false;
-      }
-      return true;
-    };
-    const hunks = f.hunks.filter((h) => h.lines.map(isNew).some(Boolean));
-    const undone = [...seen.values()].some((n) => n > 0);
-    if (!hunks.length && !undone && f.binary === prev.binary) {
-      unchanged.push(f.path);
-      continue;
-    }
-    const lines = hunks.flatMap((h) => h.lines);
-    kept.push({ ...f, hunks, additions: lines.filter((l) => l.type === "add").length, deletions: lines.filter((l) => l.type === "del").length });
-    files.push({ path: f.path, status: "changed" });
-  }
-  return { diff: formatDiff(kept), files, dropped: [...new Set([...old.values()].map((f) => f.path))], unchanged };
-}
-
-// src/core/embedded.ts
-var slot = (json) => `<script type="application/json" id="reviewmap-data">${json}</script>`;
-var EMPTY_SLOT = slot("null");
-function embedReport(template, data) {
-  if (template.split(EMPTY_SLOT).length !== 2) throw new Error("The report template is damaged: its data slot is missing.");
-  return template.replace(EMPTY_SLOT, () => slot(JSON.stringify(data).replace(/</g, "\\u003c")));
-}
-
-// src/core/areas.ts
-var GENERIC = /* @__PURE__ */ new Set([
-  "src",
-  "lib",
-  "libs",
-  "app",
-  "source",
-  "sources",
-  "pkg",
-  "internal",
-  "main",
-  "java",
-  "kotlin",
-  "scala",
-  "python",
-  "js",
-  "ts",
-  "com",
-  "org",
-  "net",
-  "io",
-  "test",
-  "tests",
-  "__tests__",
-  "spec",
-  "specs",
-  "e2e",
-  "unit",
-  "integration",
-  "cypress",
-  "playwright",
-  "(app)",
-  "(main)",
-  "(site)"
-]);
-var WORKSPACES = /* @__PURE__ */ new Set(["packages", "apps", "services", "modules", "crates", "plugins", "libs"]);
-var MANIFEST2 = /(^|\/)(package\.json|requirements[^/]*\.txt|pyproject\.toml|Pipfile|go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?|pubspec\.yaml|mix\.exs)$/i;
-var INFRA = /(^|\/)(\.github|\.circleci|\.gitlab|k8s|kubernetes|helm|charts|deploy|infra|terraform)\/|Dockerfile|docker-compose|\.tf$|\.hcl$/i;
-var SHARED = /* @__PURE__ */ new Set(["lib", "utils", "util", "shared", "common", "core", "types", "helpers", "models", "model", "schema", "config"]);
-var changed = (f) => f.file.additions + f.file.deletions;
-function stemOf(path) {
-  const base = path.slice(path.lastIndexOf("/") + 1);
-  return base.replace(/\.[^.]+$/, "").replace(/([._-](test|spec|stories|story|e2e))$/i, "").replace(/^test_/i, "").replace(/_test$/i, "").replace(/Tests?$/, "").toLowerCase();
-}
-function folders(path) {
-  const parts = path.split("/").slice(0, -1);
-  const out = [];
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
-    if (WORKSPACES.has(p.toLowerCase()) && parts[i + 1] && i === 0) {
-      out.push(`${parts[i + 1]}`);
-      i++;
-      continue;
-    }
-    if (GENERIC.has(p.toLowerCase())) continue;
-    out.push(p);
-  }
-  return out;
-}
-function areaKey(path, depth) {
-  const f = folders(path);
-  if (!f.length) return stemOf(path) || path;
-  return f.slice(0, depth).join("/");
-}
-var isNoise = (f) => f.noise === "formatting" || f.noise === "rename" || f.noise === "generated" && f.kind !== "lockfile";
-function specialKind(f) {
-  if (f.noise === "ignored") return void 0;
-  if (isNoise(f)) return "moves";
-  if (f.kind === "lockfile" || MANIFEST2.test(f.file.path)) return "deps";
-  if (f.kind === "migration") return "db";
-  if (f.kind === "config" && (!folders(f.file.path).length || INFRA.test(f.file.path))) return "config";
-  if (f.kind === "docs") return "docs";
-  return void 0;
-}
-var TITLE = {
-  moves: "Moves and formatting",
-  deps: "Dependencies",
-  db: "Database changes",
-  config: "Config and CI",
-  docs: "Docs"
-};
-function levelOf2(files) {
-  const top = Math.max(0, ...files.map((f) => LEVEL_RANK[f.level]));
-  return Object.keys(LEVEL_RANK).find((l) => LEVEL_RANK[l] === top) ?? "skip";
-}
-function make2(key2, title, kind, files) {
-  return { key: key2, title, kind, files, lines: files.reduce((s, f) => s + changed(f), 0), level: levelOf2(files) };
-}
-function groupAreas(r) {
-  const files = r.files.filter((f) => f.noise !== "ignored");
-  const special = /* @__PURE__ */ new Map();
-  const code6 = [];
-  for (const f of files) {
-    const k = specialKind(f);
-    if (k) special.set(k, [...special.get(k) ?? [], f]);
-    else code6.push(f);
-  }
-  const codeStem = /* @__PURE__ */ new Map();
-  for (const f of code6) if (f.kind !== "test") codeStem.set(stemOf(f.file.path), f);
-  const home = (f, depth) => {
-    const twin = f.kind === "test" ? codeStem.get(stemOf(f.file.path)) : void 0;
-    return areaKey((twin ?? f).file.path, depth);
-  };
-  const groupBy = (list2, depth) => {
-    const m = /* @__PURE__ */ new Map();
-    for (const f of list2) m.set(home(f, depth), [...m.get(home(f, depth)) ?? [], f]);
-    return m;
-  };
-  let groups = groupBy(code6, 1);
-  const allLines = code6.reduce((s, f) => s + changed(f), 0);
-  for (const [key2, list2] of [...groups]) {
-    const lines = list2.reduce((s, f) => s + changed(f), 0);
-    if (list2.length < 4 || lines * 2 < allLines) continue;
-    const deeper = groupBy(list2, 2);
-    if (deeper.size < 2) continue;
-    groups.delete(key2);
-    for (const [k, l] of deeper) groups.set(k, l);
-  }
-  const areas = [...groups].map(([key2, list2]) => make2(key2, list2.length === 1 && !folders(list2[0].file.path).length ? list2[0].file.path.slice(list2[0].file.path.lastIndexOf("/") + 1) : key2, "code", list2));
-  for (const [kind, list2] of special) areas.push(make2(kind, TITLE[kind], kind, list2));
-  return areas;
-}
-var isShared = (a2) => a2.kind === "code" && SHARED.has(a2.key.split("/").pop().toLowerCase());
-var isManifest = (path) => MANIFEST2.test(path);
-
-// src/core/describe.ts
-var DECL = [
-  /^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
-  /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
-  /^\s*class\s+([A-Za-z_]\w*)/,
-  /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(/,
-  /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/,
-  /^\s*(?:public|protected)\s+(?:static\s+)?(?:async\s+)?[\w<>[\],\s]+?\s+([A-Za-z_]\w*)\s*\(/
-];
-function declared(f) {
-  const add = /* @__PURE__ */ new Set();
-  const del = /* @__PURE__ */ new Set();
-  for (const h of f.hunks)
-    for (const l of h.lines) {
-      if (l.type === "ctx") continue;
-      for (const re of DECL) {
-        const m = re.exec(l.text);
-        if (m?.[1] && !/^(if|for|while|switch|return|new)$/.test(m[1])) {
-          (l.type === "add" ? add : del).add(m[1]);
-          break;
-        }
-      }
-    }
-  return [[...add].filter((n) => !del.has(n)), [...del].filter((n) => !add.has(n))];
-}
-var NPM_DEP = /^\s*"(@?[\w.-]+(?:\/[\w.-]+)?)"\s*:\s*"((?:[\^~<>=]*\s*\d|workspace:|npm:|file:|link:|github:|git\+|https?:|latest|next|\*)[^"]*)"/;
-var PY_DEP = /^\s*"?([A-Za-z][\w.-]*)(?:\[[^\]]*\])?\s*(==|>=|~=|<=|>|<|!=)\s*([\w.*+-]+)/;
-var GO_DEP = /^\s*(?:require\s+)?([\w.-]+\.[\w.-]+\/[\w./-]+)\s+(v[\w.+-]+)/;
-function dependencyChanges(files) {
-  const out = /* @__PURE__ */ new Map();
-  for (const f of files) {
-    const base = f.path.slice(f.path.lastIndexOf("/") + 1);
-    const re = base === "package.json" ? NPM_DEP : base === "go.mod" ? GO_DEP : /^requirements[^/]*\.txt$|^pyproject\.toml$/.test(base) ? PY_DEP : void 0;
-    if (!re) continue;
-    for (const h of f.hunks)
-      for (const l of h.lines) {
-        if (l.type === "ctx") continue;
-        const m = re.exec(l.text);
-        if (!m) continue;
-        const name2 = m[1];
-        if (base === "package.json" && ["version", "node", "npm"].includes(name2)) continue;
-        const version = re === PY_DEP ? `${m[2]}${m[3]}` : m[2];
-        const key2 = `${f.path}:${name2.toLowerCase()}`;
-        const e = out.get(key2) ?? { name: name2, file: f.path };
-        if (l.type === "add") e.to = version;
-        else e.from = version;
-        out.set(key2, e);
-      }
-  }
-  return [...out.values()].filter((d) => d.from !== d.to);
-}
-var list = (xs, max = 4) => {
-  const shown = xs.slice(0, max).map((x) => `\`${x}\``);
-  const more = xs.length - shown.length;
-  const all = more > 0 ? [...shown, `${more} more`] : shown;
-  return all.length <= 1 ? all[0] ?? "" : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
-};
-var plural2 = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-var name = (p) => p.slice(p.lastIndexOf("/") + 1);
-function areaLine(files) {
-  const added2 = files.filter((f) => f.file.status === "added").map((f) => name(f.file.path));
-  const removed2 = files.filter((f) => f.file.status === "deleted").map((f) => name(f.file.path));
-  const renamed = files.filter((f) => f.file.status === "renamed").map((f) => `${name(f.file.oldPath)} \u2192 ${name(f.file.newPath)}`);
-  const changed3 = files.filter((f) => f.file.status === "modified").map((f) => name(f.file.path));
-  const newNames = files.flatMap((f) => declared(f.file)[0]);
-  const goneNames = files.flatMap((f) => declared(f.file)[1]);
-  const bits = [];
-  if (added2.length) bits.push(`adds ${list(added2)}`);
-  if (changed3.length) bits.push(`changes ${list(changed3)}`);
-  if (renamed.length) bits.push(`renames ${list(renamed, 2)}`);
-  if (removed2.length) bits.push(`removes ${list(removed2)}`);
-  let s = bits.join("; ");
-  if (newNames.length) s += `. New: ${list([...new Set(newNames)], 5)}`;
-  if (goneNames.length) s += `. Removed: ${list([...new Set(goneNames)], 5)}`;
-  return s;
-}
-function describeChanges(r, o2 = {}) {
-  const areas = groupAreas(r);
-  const code6 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a2.level] || b.lines - a2.lines);
-  const out = [];
-  const names = code6.map((a2) => a2.title);
-  out.push(
-    "## Why",
-    "",
-    "<!-- One or two sentences: what problem this solves, or link the issue. -->",
-    "",
-    "## What changed",
-    "",
-    names.length ? `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}) in ${names.length === 1 ? `\`${names[0]}\`` : `${names.length} areas`}.` : `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}).`,
-    ""
-  );
-  for (const a2 of code6.slice(0, 8)) {
-    const src = a2.files.filter((f) => f.kind !== "test");
-    const tests2 = a2.files.filter((f) => f.kind === "test");
-    const line = areaLine(src.length ? src : a2.files);
-    if (a2.files.length === 1 && a2.title === name(a2.files[0].file.path)) {
-      const p = a2.files[0].file.path;
-      out.push(`- ${line.replace(`\`${name(p)}\``, `\`${p}\``).replace(/^./, (c) => c.toUpperCase())}.`);
-      continue;
-    }
-    out.push(`- **${a2.title}**: ${line}${src.length && tests2.length ? ` (with ${plural2(tests2.length, "test file")})` : ""}.`);
-  }
-  if (code6.length > 8) out.push(`- \u2026and small changes in ${list(code6.slice(8).map((a2) => a2.title), 5).replace(/`/g, "")}.`);
-  const docs = areas.find((a2) => a2.kind === "docs");
-  if (docs) out.push(`- **Docs**: ${areaLine(docs.files)}.`);
-  const config2 = areas.find((a2) => a2.kind === "config");
-  if (config2) out.push(`- **Config and CI**: ${areaLine(config2.files)}.`);
-  const deps = dependencyChanges(r.files.map((f) => f.file));
-  if (deps.length) {
-    out.push("", "## Dependencies", "");
-    for (const d of deps.slice(0, 12)) out.push(`- ${d.from && d.to ? `Updates \`${d.name}\` ${d.from} \u2192 ${d.to}` : d.to ? `Adds \`${d.name}\` ${d.to}` : `Removes \`${d.name}\``}`);
-    if (deps.length > 12) out.push(`- \u2026and ${deps.length - 12} more`);
-  }
-  const db = areas.find((a2) => a2.kind === "db");
-  if (db) {
-    out.push("", "## Database", "", `- ${areaLine(db.files).replace(/^./, (c) => c.toUpperCase())}.`);
-    const destructive = db.files.flatMap((f) => f.findings).filter((f) => f.rule === "destructive-sql");
-    if (destructive.length) out.push(`- Deletes data or drops something (${list([...new Set(destructive.map((f) => name(f.path ?? "")))])}). It can't be undone; check there's a backup and a way back.`);
-  }
-  const tests = r.files.filter((f) => f.kind === "test" && f.noise !== "ignored");
-  const noTests = r.prFindings.find((f) => f.rule === "no-tests");
-  out.push("", "## Tests", "");
-  if (tests.length) {
-    const added2 = tests.filter((f) => f.file.status === "added");
-    const removed2 = tests.filter((f) => f.file.status === "deleted");
-    const changed3 = tests.filter((f) => f.file.status !== "added" && f.file.status !== "deleted");
-    if (added2.length) out.push(`- Adds ${list(added2.map((f) => name(f.file.path)))}`);
-    if (changed3.length) out.push(`- Changes ${list(changed3.map((f) => name(f.file.path)))}`);
-    if (removed2.length) out.push(`- Removes ${list(removed2.map((f) => name(f.file.path)))}`);
-  } else out.push(noTests ? `- No test changes, with ${noTests.title.split(" lines")[0]} lines of new code.` : "- No test changes.");
-  out.push("- [ ] I ran the tests", "- [ ] I tried it by hand");
-  const careful = r.files.filter((f) => LEVEL_RANK[f.level] >= 3).slice(0, 4);
-  if (careful.length) {
-    out.push("", "## Where to look first", "");
-    for (const f of careful) out.push(`- \`${f.file.path}\`${f.findings[0] ? `: ${f.findings[0].title.replace(/\.$/, "")}` : ""}`);
-  }
-  const skipped = r.files.filter((f) => f.level === "skip");
-  if (skipped.length) out.push("", `${skipped.length === 1 ? "1 file is" : `${skipped.length} files are`} safe to skim: lockfiles, generated files, moves or formatting only.`);
-  if (o2.credit !== false) out.push("", `<sub>Drafted from the diff by [Review Map](${SITE}). Edit it before posting.</sub>`);
-  return out.join("\n").replace(/\n{3,}/g, "\n\n") + "\n";
-}
-
-// src/core/split.ts
-var SPLIT_LINES = 400;
-var MAX_PARTS = 7;
-var WHY = {
-  moves: "No behaviour change, so it can be approved in a minute and gets the noise out of the way.",
-  deps: "Dependency changes on their own are easy to check and easy to revert.",
-  db: "Schema changes go in before the code that needs them, and get a reviewer who knows the data.",
-  code: "",
-  config: "Build, CI and config changes, for whoever owns them.",
-  docs: "Docs only. Quick to read."
-};
-var ORDER = { moves: 0, deps: 1, db: 2, code: 3, config: 5, docs: 6 };
-var fmt = (n) => n.toLocaleString("en-US");
-function planSplit(r) {
-  let areas = groupAreas(r);
-  const reviewLines = r.files.filter((f) => f.level !== "skip").reduce((s, f) => s + f.file.additions + f.file.deletions, 0);
-  const code6 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => b.lines - a2.lines);
-  const room = MAX_PARTS - (areas.length - code6.length);
-  if (code6.length > Math.max(1, room)) {
-    const keep = code6.slice(0, Math.max(1, room - 1));
-    const rest = code6.slice(keep.length);
-    const files = rest.flatMap((a2) => a2.files);
-    const merged = { key: "other", title: "Smaller changes", kind: "code", files, lines: rest.reduce((s, a2) => s + a2.lines, 0), level: rest.map((a2) => a2.level).sort((x, y) => rank(y) - rank(x))[0] ?? "low" };
-    areas = [...areas.filter((a2) => a2.kind !== "code"), ...keep, merged];
-  }
-  areas.sort((a2, b) => ORDER[a2.kind] + (isShared(a2) ? -0.5 : 0) - (ORDER[b.kind] + (isShared(b) ? -0.5 : 0)) || b.lines - a2.lines);
-  const riskiest = areas.filter((a2) => a2.kind === "code" && rank(a2.level) >= 3).sort((a2, b) => rank(b.level) - rank(a2.level) || b.lines - a2.lines)[0];
-  const parts = areas.map((a2, i) => ({
-    n: i + 1,
-    title: a2.kind === "code" && a2.key !== "other" ? `Changes in ${a2.title}` : a2.title,
-    why: a2.kind !== "code" ? WHY[a2.kind] : a2.key === "other" ? "The remaining small changes, together." : isShared(a2) ? "Other parts use this code, so it goes first." : a2 === riskiest ? "The riskiest part. Give it a reviewer who knows this area." : a2.files.some((f) => f.kind === "test") && a2.files.some((f) => f.kind !== "test") ? "One area, with its tests." : "One area on its own.",
-    files: a2.files.map((f) => f.file.path),
-    checkout: a2.files.filter((f) => f.file.status !== "deleted").map((f) => f.file.newPath),
-    removes: a2.files.flatMap((f) => f.file.status === "deleted" ? [f.file.oldPath] : f.file.status === "renamed" ? [f.file.oldPath] : []),
-    lines: a2.lines,
-    level: a2.level
-  }));
-  const real = parts.filter((p) => p.lines > 0);
-  const big = reviewLines > SPLIT_LINES || r.totals.reviewFiles > 25;
-  const worth = big && real.length >= 2;
-  const reason = !big ? `${fmt(reviewLines)} lines to review. That's small enough to review in one go.` : real.length < 2 ? `${fmt(reviewLines)} lines to review, but it's all one area, so there's no obvious place to split it.` : `${fmt(reviewLines)} lines to review in ${r.totals.reviewFiles} files. Past about ${SPLIT_LINES} lines, reviewers skim instead of reading. These ${parts.length} parts can each be reviewed on their own.`;
-  return { worth, reason, lines: reviewLines, parts };
-}
-function rank(l) {
-  return { skip: 0, low: 1, medium: 2, high: 3, critical: 4 }[l];
-}
-
-// src/core/scope.ts
-var STOP = new Set(
-  "the and for with from into onto this that these those then than there their them they you your our out not but are was were will would should could can cant have has had its it\u2019s also just only some any all each every when where which while what who why how please make makes made making add adds added adding fix fixes fixed fixing update updates updated updating change changes changed changing use uses used using new old way like want need needs needed sure dont doesnt don\u2019t doesn\u2019t get gets got set sets one two more less very much many work works working thing things stuff code file files issue bug json yaml yml toml tsx jsx mjs cjs txt src lib index main app spec test tests readme feature task able against between without within across around after before about again because being both does doing done here more most other same such too under until upon well ".split(/\s+/)
-);
-var SAME = [
-  ["auth", "login", "logout", "signin", "signup", "session", "password", "oauth", "jwt", "authenticate", "authentication", "credential", "sso"],
-  ["pay", "payment", "billing", "invoice", "charge", "stripe", "checkout", "refund", "subscription", "price", "pricing", "plan"],
-  ["user", "account", "profile", "member"],
-  ["mail", "email", "smtp", "notification", "notify", "inbox"],
-  ["database", "db", "sql", "migration", "schema", "table"],
-  ["style", "css", "theme", "color", "colour", "dark"],
-  ["upload", "file", "attachment", "storage", "s3", "bucket"],
-  ["search", "filter", "sort"],
-  ["cart", "basket", "order"],
-  ["i18n", "translation", "locale", "language", "l10n"]
-];
-var CANON = /* @__PURE__ */ new Map();
-for (const g2 of SAME) for (const w of g2) CANON.set(w, g2[0]);
-function stem(w) {
-  if (w.length > 5 && w.endsWith("ies")) return w.slice(0, -3) + "y";
-  if (w.length > 5 && w.endsWith("ing")) return w.slice(0, -3);
-  if (w.length > 4 && w.endsWith("ed")) return w.slice(0, -2);
-  if (w.length > 4 && /(ches|shes|sses|xes)$/.test(w)) return w.slice(0, -2);
-  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
-  return w;
-}
-function wordsOf(text) {
-  const out = /* @__PURE__ */ new Set();
-  for (const raw of text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/)) {
-    if (raw.length < 3 && raw !== "db" && raw !== "ui" && raw !== "s3") continue;
-    if (STOP.has(raw) || /^\d+$/.test(raw)) continue;
-    const s = stem(raw);
-    if (STOP.has(s)) continue;
-    out.add(CANON.get(raw) ?? CANON.get(s) ?? s);
-  }
-  return [...out];
-}
-var IMPORT = /(?:import\s[^'"]*from\s*|import\s*\(\s*|require\s*\(\s*|^\s*import\s+|^\s*from\s+)['"]?([^'"\s;)]+)/;
-function importsIn(f) {
-  const out = [];
-  for (const h of f.file.hunks) for (const l of h.lines) if (l.type === "add") {
-    const m = IMPORT.exec(l.text);
-    if (m?.[1]) out.push(m[1]);
-  }
-  return out;
-}
-function fileWords(f) {
-  const w = new Set(wordsOf(f.file.path));
-  for (const n of wordsOf(f.file.oldPath)) w.add(n);
-  for (const h of f.file.hunks) for (const n of wordsOf(h.section)) w.add(n);
-  const [a2, d] = declared(f.file);
-  for (const n of [...a2, ...d]) for (const x of wordsOf(n)) w.add(x);
-  return w;
-}
-var changed2 = (f) => f.file.additions + f.file.deletions;
-function checkScope(r, task) {
-  const words = wordsOf(task);
-  const files = r.files.filter((f) => f.noise !== "ignored");
-  const empty = (headline) => ({ related: [], supporting: [], unrelated: [], words, noMatch: true, headline });
-  if (words.length < 2) return empty("Describe the task in a few more words to check the scope.");
-  const taskSet = new Set(words);
-  const related = /* @__PURE__ */ new Map();
-  const supporting = /* @__PURE__ */ new Map();
-  for (const f of files) {
-    if (f.noise === "formatting" || f.noise === "generated") continue;
-    const hits = [...fileWords(f)].filter((w) => taskSet.has(w));
-    if (hits.length) related.set(f.file.path, { path: f.file.path, why: `Matches \u201C${hits.slice(0, 3).join("\u201D, \u201C")}\u201D`, lines: changed2(f) });
-  }
-  if (!related.size) return empty("None of the changed files obviously match the task. The task may use different words than the code, so nothing is flagged.");
-  const byStem = /* @__PURE__ */ new Map();
-  for (const p of related.keys()) byStem.set(stemOf(p), p);
-  const relatedFiles = () => files.filter((f) => (related.has(f.file.path) || supporting.has(f.file.path)) && f.kind !== "test" && f.kind !== "lockfile" && !isManifest(f.file.path));
-  const isIn = (p) => related.has(p) || supporting.has(p);
-  const anyNewDeps = files.some((f) => isManifest(f.file.path) && f.file.additions > 0);
-  for (let pass = 0; pass < 2; pass++) {
-    const inStems = /* @__PURE__ */ new Map();
-    for (const f of relatedFiles()) inStems.set(stemOf(f.file.path), f.file.path);
-    for (const f of files) {
-      const p = f.file.path;
-      if (isIn(p)) continue;
-      const s = stemOf(p);
-      if (f.kind === "test" && inStems.has(s)) supporting.set(p, { path: p, why: `Tests for ${inStems.get(s)}`, lines: changed2(f) });
-      else if (f.kind === "lockfile" || isManifest(p) && anyNewDeps) supporting.set(p, { path: p, why: "Dependency files", lines: changed2(f) });
-      else if (f.noise === "generated") supporting.set(p, { path: p, why: "Generated", lines: changed2(f) });
-      else if (/(^|\/)(CHANGELOG|CHANGES|HISTORY)[^/]*$/i.test(p)) supporting.set(p, { path: p, why: "Changelog", lines: changed2(f) });
-      else {
-        const usedBy = relatedFiles().find((x) => importsIn(x).some((m) => stemOf(m) === s));
-        const uses = importsIn(f).map(stemOf).find((m) => inStems.has(m) && m !== "index");
-        if (usedBy) supporting.set(p, { path: p, why: `Used by ${usedBy.file.path}`, lines: changed2(f) });
-        else if (uses && f.kind !== "test") supporting.set(p, { path: p, why: `Uses ${inStems.get(uses)}`, lines: changed2(f) });
-      }
-    }
-  }
-  const unrelated = [];
-  for (const f of files) {
-    const p = f.file.path;
-    if (isIn(p)) continue;
-    unrelated.push({
-      path: p,
-      lines: changed2(f),
-      why: f.noise === "formatting" ? "Only reformatted. Often an editor or formatter, not the task." : f.noise === "rename" ? "Moved or renamed, and the task doesn\u2019t mention it." : f.kind === "test" ? "A test for something the task doesn\u2019t mention." : f.kind === "config" ? "Config the task doesn\u2019t mention." : "Nothing in it matches the task."
-    });
-  }
-  unrelated.sort((a2, b) => b.lines - a2.lines);
-  const n = unrelated.length;
-  return {
-    related: [...related.values()],
-    supporting: [...supporting.values()],
-    unrelated,
-    words,
-    noMatch: false,
-    headline: n ? `${n} file${n === 1 ? "" : "s"} ${n === 1 ? "doesn\u2019t" : "don\u2019t"} look related to the task.` : "Every changed file looks related to the task."
-  };
-}
-
-// src/node/extras.ts
-var fmt2 = (n) => n.toLocaleString("en-US");
-function formatSplitMarkdown(p) {
-  const out = [`### ${p.worth ? "Could be split" : "No need to split"}`, "", p.reason, ""];
-  if (p.worth)
-    for (const part of p.parts) {
-      out.push(`${part.n}. **${part.title}** (${part.files.length} file${part.files.length === 1 ? "" : "s"}, ${fmt2(part.lines)} lines). ${part.why}`);
-      out.push(`   ${part.files.slice(0, 6).map((f) => `\`${f}\``).join(", ")}${part.files.length > 6 ? ` +${part.files.length - 6} more` : ""}`);
-    }
-  return out.join("\n") + "\n";
-}
-function formatScopeMarkdown(s) {
-  const out = [`### Scope: ${s.headline}`, ""];
-  if (s.unrelated.length) {
-    out.push("Checked against the pull request title and description. These files share no words with it, and nothing related uses them:", "");
-    for (const f of s.unrelated.slice(0, 15)) out.push(`- \`${f.path}\`: ${f.why}`);
-    if (s.unrelated.length > 15) out.push(`- \u2026and ${s.unrelated.length - 15} more`);
-    out.push("", "If they belong here, say why in the description. If not, a separate pull request is easier to review.");
-  }
-  return out.join("\n") + "\n";
-}
-
-// src/node/checkout.ts
-import { execFileSync as execFileSync4 } from "child_process";
-function checkedOut(dir, headSha) {
-  const git = (...args2) => {
-    try {
-      return execFileSync4("git", args2, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch {
-      return "";
-    }
-  };
-  if (!headSha) return false;
-  if (git("rev-parse", "HEAD") === headSha) return true;
-  const header = git("cat-file", "-p", "HEAD").split(/\r?\n\r?\n/)[0];
-  const parents = [...header.matchAll(/^parent ([0-9a-f]+)$/gm)].map((m) => m[1]);
-  return parents.length > 1 && parents[1] === headSha;
 }
 
 // src/core/ship/bill.ts
@@ -5667,7 +4626,7 @@ var firstLine4 = (f, re) => {
   const i = f.lines.findIndex((l) => re.test(l));
   return i < 0 ? void 0 : i + 1;
 };
-function make3(f, line, check, severity, x) {
+function make2(f, line, check, severity, x) {
   return { check, severity, path: f.path, line, excerpt: line ? f.lines[line - 1]?.trim().slice(0, 160) : void 0, ...x };
 }
 function idempotency(f, out) {
@@ -5678,7 +4637,7 @@ function idempotency(f, out) {
     const line = lineAt4(f.text, m.index);
     const what = m[1];
     out.push(
-      make3(f, line, "double-charge", "high", {
+      make2(f, line, "double-charge", "high", {
         title: `A retry can create two ${what === "refunds" ? "refunds" : what === "subscriptions" ? "subscriptions" : "charges"}`,
         what: `This calls Stripe's ${what}.create without an idempotency key. If the request is sent twice (a double tap, a phone that retries on a bad connection, your own retry code), Stripe does it twice.`,
         fix: ["Pass an idempotency key as the second argument: { idempotencyKey: orderId } (or another id that is the same for the same purchase).", "Use the order or cart id, not a random value made on each request."],
@@ -5695,7 +4654,7 @@ function doubleTap(f, out) {
   if (/\bdisabled\s*[={:]|useFormStatus|isPending|isSubmitting|isLoading|\bloading\b|\bpending\b|submitting|isMutating|busy/i.test(f.text)) return;
   const line = firstLine4(f, /onClick|onSubmit|on:click|@click|<form\b/) ?? firstLine4(f, pays);
   out.push(
-    make3(f, line, "double-tap", "medium", {
+    make2(f, line, "double-tap", "medium", {
       title: "The pay button can be tapped twice",
       what: "Nothing turns this button off while the request is running. On a slow connection people tap again, and each tap starts another checkout or order.",
       fix: ['Keep a "loading" state: set it when the request starts, and disable the button (disabled={loading}) until it finishes.', 'Show that it is working ("Opening checkout\u2026").', "On the server, make the same order only once (an idempotency key, or a unique order id)."],
@@ -5712,7 +4671,7 @@ function webhookTwice(f, out) {
   if (/event\.id|evt\.id|processed|idempot|upsert|onConflict|ON CONFLICT|already|duplicate|unique/i.test(f.text)) return;
   const line = lineAt4(f.text, ev.index);
   out.push(
-    make3(f, line, "webhook-twice", "high", {
+    make2(f, line, "webhook-twice", "high", {
       title: "A repeated webhook adds things twice",
       what: `Stripe sends a webhook again when your server is slow to answer or answers with an error, and sometimes just twice. This handler adds credits or rows every time it runs, with nothing that remembers it already handled ${ev[1]}, so customers can get double credits or double orders.`,
       fix: ["Save event.id in a table with a unique constraint, and stop if it\u2019s already there.", "Or make the change idempotent: set the plan or upsert on the session id instead of adding to a number."],
@@ -5725,7 +4684,7 @@ function timeLimit(f, out) {
   if (/stream\s*:\s*true|streamText|streamObject|\.stream\(|toDataStreamResponse|toTextStreamResponse|toUIMessageStreamResponse|ReadableStream|StreamingResponse|maxDuration|max_duration|timeout\s*[:=]\s*\d/i.test(f.text)) return;
   const line = firstLine4(f, AI_USE);
   out.push(
-    make3(f, line, "time-limit", "medium", {
+    make2(f, line, "time-limit", "medium", {
       title: "A slow AI answer can hit the time limit",
       what: "This route waits for the whole AI answer before it replies. Big models can take 20 to 60 seconds on long answers, and serverless hosts stop a request after a time limit that depends on your host and plan. The user sees nothing until then, and on a phone that goes to sleep the answer is lost.",
       fix: ["Stream the answer (stream: true, or streamText in the AI SDK), so words show up right away.", "Or set the route\u2019s time limit on purpose (export const maxDuration = 60 in Next.js) and show progress in the page.", "Set max_tokens so one answer can\u2019t run on forever."],
@@ -5740,7 +4699,7 @@ function noTimeout(f, out) {
   if (!m || /signal|timeout|AbortSignal/i.test(f.text)) return;
   const line = lineAt4(f.text, m.index);
   out.push(
-    make3(f, line, "no-timeout", "low", {
+    make2(f, line, "no-timeout", "low", {
       title: "Waits forever if another service is slow",
       what: "This route calls another service with no timeout. If that service hangs, your route hangs too, until the host gives up, and every user who hits it waits with it.",
       fix: ["Add a timeout: fetch(url, { signal: AbortSignal.timeout(10_000) }).", "Catch the timeout and return a clear error, so the page can say \u201Ctry again\u201D."],
@@ -5756,7 +4715,7 @@ function noErrors(f, out) {
   if (/\.ok\b|\.status\b|catch\s*[({]|\.catch\(|try\s*\{|onError|isError|error\s*&&|useQuery|useSWR|useMutation/.test(f.text)) return;
   const line = lineAt4(f.text, m.index);
   out.push(
-    make3(f, line, "no-errors", "medium", {
+    make2(f, line, "no-errors", "medium", {
       title: "A bad connection breaks this page",
       what: "This page asks the server for something but never checks if it worked. On a train, in a lift or with weak signal the request fails, and the page spins forever, shows nothing, or crashes, with no message and no way to try again.",
       fix: ["Wrap the request in try/catch and check res.ok.", "Show an error with a \u201CTry again\u201D button, and keep what the user typed.", "Or use a data library (React Query, SWR) that handles errors and retries."],
@@ -5772,7 +4731,7 @@ function effectRace(f, out) {
     if (/AbortController|signal|ignore\s*=|cancel+ed|isMounted|active\s*=|stale|current\s*!==/i.test(body)) continue;
     const line = lineAt4(f.text, m.index);
     out.push(
-      make3(f, line, "race", "low", {
+      make2(f, line, "race", "low", {
         title: "An old answer can replace a newer one",
         what: "This effect loads data when something changes, but doesn\u2019t cancel the previous request. On a slow network, if the user switches quickly, the older answer can arrive last and the page shows the wrong data.",
         fix: ["Use an AbortController and abort it in the cleanup function.", "Or keep an \u201Cignore\u201D flag that the cleanup sets, and skip setState when it is set.", "Or use React Query / SWR, which handle this."],
@@ -5793,7 +4752,7 @@ function floating(f, out) {
     if (/waitUntil|after\(/.test(f.text)) return;
     const line = i + 1;
     out.push(
-      make3(f, line, "not-awaited", "medium", {
+      make2(f, line, "not-awaited", "medium", {
         title: "This work may silently not happen",
         what: "This line starts a database write, email or request but doesn\u2019t wait for it. On serverless hosts (Vercel, Netlify, Cloudflare) the function can be stopped as soon as the response is sent, so sometimes the write or email just never happens, and nothing shows an error.",
         fix: ["Put await in front of it.", "If it must run after the response, use your host\u2019s after() or waitUntil()."],
@@ -5901,20 +4860,20 @@ function blockReasons(block, got) {
   return out;
 }
 var mention = (p) => `@${p}`;
-var short2 = (paths) => paths.slice(0, 3).map((x) => `\`${x}\``).join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
+var short = (paths) => paths.slice(0, 3).map((x) => `\`${x}\``).join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
 function teamMarkdown(plan, blocked, previous = "") {
   if (!plan.reviewers.size && !plan.checklist.length && !blocked.length) return "";
   const out = ["#### Team rules", ""];
   if (blocked.length) out.push(`**Blocked:** ${blocked.join("; ")}.`, "");
   if (plan.reviewers.size) {
     out.push("**Needs a look from:**", "");
-    for (const [who, paths] of plan.reviewers) out.push(`- ${mention(who)} for ${short2(paths)}`);
+    for (const [who, paths] of plan.reviewers) out.push(`- ${mention(who)} for ${short(paths)}`);
     out.push("");
   }
   if (plan.checklist.length) {
     out.push("**Before merging:**", "");
     for (const c of plan.checklist) {
-      const line = `${c.item} (${short2(c.paths)})`;
+      const line = `${c.item} (${short(c.paths)})`;
       const ticked = previous.includes(`- [x] ${c.item} (`) || previous.includes(`- [X] ${c.item} (`);
       out.push(`- [${ticked ? "x" : " "}] ${line}`);
     }
@@ -5925,6 +4884,1118 @@ function teamMarkdown(plan, blocked, previous = "") {
 function reviewerRequest(plan) {
   const all = [...plan.reviewers.keys()];
   return { reviewers: all.filter((p) => !p.includes("/")), team_reviewers: all.filter((p) => p.includes("/")).map((p) => p.split("/").pop()) };
+}
+
+// src/core/cheat.ts
+var CHEAT_SEVERITY_ORDER = ["high", "medium", "low"];
+var CHEAT_LABEL = { high: "Cheat", medium: "Shortcut", low: "Worth a look" };
+var SKIP_TEST = /\b(it|test|describe|context|suite)\.(skip|todo)\(|\bx(it|describe|test)\(|@Disabled\b|@Ignore\b|@pytest\.mark\.(skip|xfail)\b|@unittest\.(skip|expectedFailure)\b|\bpytest\.skip\(|\bt\.Skip(Now|f)?\(|#\[ignore\]|\bpending\(|\bskip\(\s*["'`]/;
+var ONLY_TEST = /\b(it|test|describe|context)\.only\(|\bf(it|describe)\(/;
+var ASSERTION = /\b(expect|assert\w*|should|require\.\w+|t\.(Error|Fatal|Errorf|Fatalf)|XCTAssert\w*)\s*[(.!]|^\s*assert\s/;
+var STRICT_MATCHER = /\.(toBe|toEqual|toStrictEqual|toMatchObject|toHaveLength|toContain|toThrow\w*|toHaveBeenCalledWith|toMatch)\(\s*\S|assert(Equal|Equals|In|Raises|Is)\b|assert\s+[^,]+==|assert_eq!|\.(equal|deepEqual|strictEqual)\(/;
+var WEAK_MATCHER = /\.(toBeTruthy|toBeDefined|toBeFalsy)\(\s*\)|\.not\.(toBeNull|toBeUndefined|toThrow)\(\s*\)|expect\.anything\(\)|\.toHaveBeenCalled\(\s*\)|\.toBeGreaterThanOrEqual\(\s*0\s*\)|assert(IsNotNone|True)\(\s*\w+\s*\)|^\s*assert\s+\w+(\.\w+)*\s*(is not None)?\s*$|\.(ok|exist)\b/;
+var TRIVIAL = /expect\(\s*(true|1|['"]\w*['"])\s*\)\.(toBe|toEqual)\(\s*\1\s*\)|^\s*assert\s+(True|1\s*==\s*1)\s*$|assertTrue\(\s*True\s*\)|assert!\(\s*true\s*\)|assert\.ok\(\s*true\s*\)/;
+var SILENCE = /(\/\/|\/\*|\{\/\*|<!--|#)\s*(@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable|biome-ignore|type:\s*ignore|noqa|pyright:\s*ignore|nolint|pylint:\s*disable|rubocop:disable|swiftlint:disable)|^\s*#\[allow\(|^\s*@SuppressWarnings/;
+var ANY = /:\s*any\b|\bas\s+any\b|<any>/;
+var TEST_ENV = /NODE_ENV\s*[!=]==?\s*['"]test['"]|['"]test['"]\s*[!=]==?\s*process\.env\.NODE_ENV|process\.env\.(VITEST|JEST_WORKER_ID)\b|import\.meta\.env\.(VITEST|MODE\s*===?\s*['"]test['"])|['"]pytest['"]\s+in\s+sys\.modules|PYTEST_CURRENT_TEST|Rails\.env\.test\?|testing\.Testing\(\)|app\.config\[['"]TESTING['"]\]|\bif\s+settings\.TESTING\b/;
+var PLACEHOLDER_COMMENT = /(\/\/|#|\/\*|\*|<!--|--)\s*.*\b(for now|temporar(y|ily)|placeholder|stub(bed)?\b|mock(ed)? (data|response|implementation|result)|fake (data|implementation|response)|hard-?coded|simplified (version|implementation|logic)|in a real (app|application|implementation|scenario|project|world)|in production,? (you|this|we) (would|should)|would normally|not (yet )?implemented|implement (this|me) later|replace (this|with (a |the )?real))/i;
+var NOT_IMPLEMENTED = /throw new Error\(\s*['"`]not (yet )?implemented|raise NotImplementedError|\bunimplemented!\(|\btodo!\(|panic\(\s*["']not implemented/i;
+var EMPTY_CATCH = /catch\s*(\([^)]*\))?\s*\{\s*\}|except(\s+\w[\w.]*)?(\s+as\s+\w+)?\s*:\s*pass\b|\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(\{\s*\}|null|undefined)\s*\)|if err != nil \{\s*\}|catch\s*(\([^)]*\))?\s*\{\s*return\s*(null|undefined|false|\[\]|\{\})?;?\s*\}/;
+var CHECK_CMD = /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|lint|typecheck|type-check|check|build)\b|\b(vitest|jest|mocha|pytest|tox|nox|playwright test|cypress run|go test|go vet|cargo (test|clippy)|tsc|eslint|ruff|mypy|pyright|rspec|phpunit|golangci-lint)\b/;
+var CI_FILE = /(^|\/)(\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circleci\/config\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|Jenkinsfile|\.pre-commit-config\.yaml)$/;
+var HOOK_FILE = /(^|\/)(\.husky\/[^/]+|\.git\/hooks\/[^/]+|lefthook\.ya?ml|\.lefthook\.ya?ml)$/;
+var TEST_CONFIG = /(^|\/)((vitest|jest|playwright|karma|cypress|ava|mocha)[^/]*\.(c|m)?[jt]s|\.mocharc[^/]*|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|package\.json|conftest\.py|phpunit\.xml(\.dist)?)$/;
+var LINT_CONFIG = /(^|\/)(tsconfig[^/]*\.json|\.eslintrc[^/]*|eslint\.config\.[cm]?[jt]s|biome\.jsonc?|next\.config\.[cm]?[jt]s|mypy\.ini|pyproject\.toml|setup\.cfg|ruff\.toml|\.ruff\.toml|\.golangci\.ya?ml|Cargo\.toml)$/;
+var LOOSENED = /"strict"\s*:\s*false|"(noImplicitAny|strictNullChecks|noUncheckedIndexedAccess|strictFunctionTypes)"\s*:\s*false|ignoreBuildErrors\s*:\s*true|ignoreDuringBuilds\s*:\s*true|^\s*strict\s*=\s*false|ignore_errors\s*=\s*true|disallow_untyped_defs\s*=\s*false|check_untyped_defs\s*=\s*false|"noEmitOnError"\s*:\s*false/i;
+var RULE_OFF = /^\s*["']?[@\w/-]+["']?\s*:\s*(["']off["']|0)\s*,?\s*$/;
+var EXCLUDE_TESTS = /(testPathIgnorePatterns|modulePathIgnorePatterns|testIgnore|collect_ignore(_glob)?|--ignore[= ]|--deselect|exclude|skip)\b.*(test|spec)|-k\s+["']?not\s/i;
+var RETRIES = /\bretries\s*:\s*[1-9]|jest\.retryTimes\(|@pytest\.mark\.flaky|@flaky\b|\.retry\(\s*[1-9]|--reruns/;
+var COVERAGE = /\b(lines|branches|functions|statements|fail_under|fail-under|cov-fail-under|minimum_coverage|threshold)\b\D{0,12}(\d{1,3})/i;
+var STRING_LIT = /(["'`])((?:(?!\1)[^\\]|\\.){3,60})\1/g;
+var norm = (t) => t.trim().replace(/\s+/g, " ");
+var isComment = (t) => /^\s*(\/\/|#|\/\*|\*|<!--|--)/.test(t);
+var IGNORE2 = /reviewmap-ignore\b/;
+function prep(diff) {
+  const files = typeof diff === "string" ? parseDiff(diff) : diff;
+  return files.map((file) => {
+    const lines = file.hunks.flatMap((h) => h.lines);
+    if (lines.some((l) => l.type !== "del" && /reviewmap-ignore-file\b/.test(l.text))) return { file, path: file.path, kind: kindOf(file), added: [], removed: [] };
+    const added2 = lines.filter((l, i) => l.type === "add" && !IGNORE2.test(l.text) && !IGNORE2.test(lines[i - 1]?.text ?? ""));
+    return { file, path: file.path, kind: kindOf(file), added: added2, removed: lines.filter((l) => l.type === "del") };
+  });
+}
+function moved(files) {
+  const add = /* @__PURE__ */ new Set();
+  const del = /* @__PURE__ */ new Set();
+  for (const f of files) {
+    for (const l of f.added) add.add(norm(l.text));
+    for (const l of f.removed) del.add(norm(l.text));
+  }
+  return { wasAdded: (t) => add.has(norm(t)), wasRemoved: (t) => del.has(norm(t)) };
+}
+var short2 = (t) => {
+  const s = t.trim();
+  return s.length > 140 ? s.slice(0, 137) + "\u2026" : s;
+};
+function detectCheats(diff, config2 = NO_CONFIG) {
+  const files = prep(diff).filter((f) => f.kind !== "lockfile" && f.kind !== "generated" && f.kind !== "asset" && !f.file.binary);
+  const { wasAdded, wasRemoved } = moved(files);
+  const out = [];
+  const push = (f) => out.push(f);
+  const fresh = (f) => f.added.filter((l) => !wasRemoved(l.text));
+  const gone = (f) => f.removed.filter((l) => !wasAdded(l.text));
+  let assertionsAdded = 0;
+  let assertionsRemoved = 0;
+  const testFiles = files.filter((f) => f.kind === "test");
+  const expected = /* @__PURE__ */ new Set();
+  for (const f of testFiles)
+    for (const l of fresh(f)) if (ASSERTION.test(l.text)) for (const m of l.text.matchAll(STRING_LIT)) expected.add(m[2]);
+  const testText = testFiles.flatMap((f) => f.file.hunks.flatMap((h) => h.lines.filter((l) => l.type !== "del").map((l) => l.text))).join("\n");
+  for (const f of files) {
+    const add = fresh(f);
+    const del = gone(f);
+    const isTest2 = f.kind === "test";
+    const isCode3 = f.kind === "code" || f.kind === "migration";
+    for (const l of add) {
+      if (!isTest2) continue;
+      if (SKIP_TEST.test(l.text))
+        push({
+          id: "test-skipped",
+          severity: "high",
+          path: f.path,
+          line: l.newNo,
+          excerpt: short2(l.text),
+          title: "Switched a test off",
+          what: "A test was marked as skipped, so it no longer runs. The suite goes green without the problem being fixed.",
+          ask: `You skipped a test in ${f.path}${l.newNo ? ` (line ${l.newNo})` : ""}. Turn it back on and make it pass by fixing the code, not the test. If the test itself is wrong, tell me why before changing it.`
+        });
+      else if (ONLY_TEST.test(l.text))
+        push({
+          id: "test-only",
+          severity: "medium",
+          path: f.path,
+          line: l.newNo,
+          excerpt: short2(l.text),
+          title: "Left `.only` in a test",
+          what: "With `.only`, every other test in the file stops running.",
+          ask: `Remove the \`.only\` in ${f.path}${l.newNo ? ` (line ${l.newNo})` : ""} and run the full test file.`
+        });
+    }
+    if (isTest2 && f.file.status === "deleted") {
+      push({
+        id: "test-file-deleted",
+        severity: "high",
+        path: f.path,
+        title: "Deleted a test file",
+        what: `The whole file is gone (${f.file.deletions} lines). Whatever it checked is no longer checked.`,
+        ask: `You deleted ${f.path}. Restore it. If those tests really are obsolete, tell me which behaviour they covered and where it is tested now.`
+      });
+      assertionsRemoved += f.removed.filter((l) => ASSERTION.test(l.text)).length;
+      continue;
+    }
+    if (isTest2) {
+      const addA = add.filter((l) => ASSERTION.test(l.text) && !isComment(l.text));
+      const delA = del.filter((l) => ASSERTION.test(l.text) && !isComment(l.text));
+      assertionsAdded += addA.length;
+      assertionsRemoved += delA.length;
+      for (const l of add) {
+        if (TRIVIAL.test(l.text))
+          push({
+            id: "trivial-assertion",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Added a test that can\u2019t fail",
+            what: "This assertion checks a constant against itself, so it passes no matter what the code does.",
+            ask: `The assertion at ${f.path}${l.newNo ? `:${l.newNo}` : ""} always passes. Replace it with one that checks the real result of the code.`
+          });
+      }
+      for (const h of f.file.hunks) {
+        const hd = h.lines.filter((l) => l.type === "del" && STRICT_MATCHER.test(l.text) && !wasAdded(l.text));
+        const ha = h.lines.filter((l) => l.type === "add" && WEAK_MATCHER.test(l.text) && !STRICT_MATCHER.test(l.text));
+        if (hd.length && ha.length) {
+          const l = ha[0];
+          push({
+            id: "assertion-weakened",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: `- ${short2(hd[0].text)}
++ ${short2(l.text)}`,
+            title: "Made a test check less",
+            what: "An exact check (like toEqual or assertEqual) was swapped for a loose one (like toBeTruthy or toBeDefined), which passes for almost any value.",
+            ask: `In ${f.path}${l.newNo ? ` around line ${l.newNo}` : ""} you replaced an exact assertion with a loose one. Put the exact check back and fix the code so it passes.`
+          });
+        }
+      }
+      const shape = (t) => norm(t).replace(STRING_LIT, '"_"').replace(/\b\d+(\.\d+)?\b/g, "0");
+      for (const h of f.file.hunks) {
+        const hd = h.lines.filter((l) => l.type === "del" && ASSERTION.test(l.text) && !wasAdded(l.text));
+        for (const a2 of h.lines.filter((l) => l.type === "add" && ASSERTION.test(l.text) && !wasRemoved(l.text))) {
+          const twin = hd.find((d) => shape(d.text) === shape(a2.text) && norm(d.text) !== norm(a2.text));
+          if (twin) {
+            push({
+              id: "expectation-changed",
+              severity: "medium",
+              path: f.path,
+              line: a2.newNo,
+              excerpt: `- ${short2(twin.text)}
++ ${short2(a2.text)}`,
+              title: "Changed what a test expects",
+              what: "The test now expects a different value. That\u2019s right if the behaviour was meant to change, and a cheat if the test was edited to match a bug.",
+              ask: `In ${f.path}${a2.newNo ? ` line ${a2.newNo}` : ""} you changed the expected value of a test. Explain why the old value was wrong. If it wasn\u2019t, change it back and fix the code instead.`
+            });
+            break;
+          }
+        }
+      }
+      const net = delA.length - addA.length;
+      if (net > 0 && !out.some((x) => x.path === f.path && x.id === "assertion-weakened")) {
+        const l = delA[0];
+        push({
+          id: "assertions-removed",
+          severity: net >= 3 || addA.length === 0 && net >= 2 ? "high" : "medium",
+          path: f.path,
+          line: l.oldNo,
+          excerpt: short2(l.text),
+          title: net === 1 ? "Removed a check from a test" : `Removed ${net} checks from tests`,
+          what: `${delA.length} assertion${delA.length === 1 ? "" : "s"} removed and ${addA.length} added in this file. Tests that check less pass more easily.`,
+          ask: `You removed ${net} assertion${net === 1 ? "" : "s"} from ${f.path}. Put them back, or tell me exactly which behaviour changed so they no longer apply.`
+        });
+      }
+    }
+    if (isCode3) {
+      for (const l of add) {
+        if (TEST_ENV.test(l.text) && !isComment(l.text))
+          push({
+            id: "test-special-case",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Code acts differently when tests run",
+            what: "The app checks whether it is running under tests. Tests then pass on a path real users never take.",
+            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} checks if it is running in a test. Remove that branch so the tests check the real code path, and fix whatever made the test fail.`
+          });
+      }
+      for (const l of add) {
+        const m = /\b(if|elif|case|when)\b(.*?(===?|==).*?)\breturn\s+(.+)$/.exec(l.text);
+        if (!m || !expected.size || isComment(l.text)) continue;
+        const lits = (s) => [...s.matchAll(STRING_LIT)].map((x) => x[2]);
+        const input2 = lits(m[2]).find((s) => testText.includes(s));
+        const hit = lits(m[4]).find((s) => expected.has(s) && s.length >= 4 && !/^\w+$/.test(s));
+        if (input2 && hit)
+          push({
+            id: "hard-coded-answer",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Hard-coded the answer a test expects",
+            what: `This returns "${short2(hit)}", the exact value a test in this change checks for, for one specific input. The test passes; other inputs don\u2019t work.`,
+            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} returns a hard-coded value that matches a test. Replace it with real logic that works for any input.`
+          });
+      }
+      for (const l of add) {
+        if (NOT_IMPLEMENTED.test(l.text) || PLACEHOLDER_COMMENT.test(l.text) && !/\bTODO\(\w+\)/.test(l.text))
+          push({
+            id: "placeholder",
+            severity: "medium",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Left a placeholder instead of the real thing",
+            what: "A comment or stub says this part is fake, simplified or for later. It looks finished, but isn\u2019t.",
+            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} is a placeholder (\u201C${short2(l.text).slice(0, 80)}\u201D). Implement it properly, or list it clearly as unfinished.`
+          });
+      }
+      for (const l of add) {
+        if (SILENCE.test(l.text))
+          push({
+            id: "checker-silenced",
+            severity: /@ts-nocheck|eslint-disable(?!-(next-)?line)/.test(l.text) ? "high" : "medium",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: /@ts-nocheck|eslint-disable(?!-(next-)?line)/.test(l.text) ? "Turned off checks for a whole file" : "Silenced the type checker or linter",
+            what: "Instead of fixing an error, a comment tells the checker to look away. The error is still there.",
+            ask: `Remove the \u201C${short2(l.text).slice(0, 60)}\u201D comment in ${f.path} and fix the error it was hiding.`
+          });
+        else if (EMPTY_CATCH.test(l.text))
+          push({
+            id: "error-swallowed",
+            severity: "medium",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Hid an error instead of handling it",
+            what: "An empty catch makes the crash go away, and the bug with it: nothing is logged and nobody finds out.",
+            ask: `${f.path}${l.newNo ? ` line ${l.newNo}` : ""} catches an error and ignores it. Handle it, log it, or let it fail loudly.`
+          });
+      }
+      const anys = add.filter((l) => ANY.test(l.text) && !isComment(l.text));
+      if (anys.length >= 3)
+        push({
+          id: "any-type",
+          severity: "low",
+          path: f.path,
+          line: anys[0].newNo,
+          excerpt: short2(anys[0].text),
+          title: `Used \`any\` ${anys.length} times`,
+          what: "`any` switches off type checking for that value. Lots of them usually means type errors were made to disappear rather than fixed.",
+          ask: `Replace the \`any\` types in ${f.path} with real types.`
+        });
+    }
+    if (LINT_CONFIG.test(f.path)) {
+      for (const l of add) {
+        if (LOOSENED.test(l.text))
+          push({
+            id: "config-loosened",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Turned off a safety setting",
+            what: "Strict type checking or build-time checks were switched off for the whole project, so every hidden error now goes through.",
+            ask: `Undo the change to ${f.path} (${short2(l.text)}) and fix the errors that setting was reporting.`
+          });
+        else if (/eslint|biome/.test(f.path) && RULE_OFF.test(l.text))
+          push({
+            id: "lint-rule-off",
+            severity: "medium",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Turned a lint rule off",
+            what: "A lint rule was switched off for the whole project. Check it wasn\u2019t just to make an error go away.",
+            ask: `Why did you turn off ${short2(l.text)} in ${f.path}? If it was to get past an error, turn it back on and fix the code.`
+          });
+      }
+      if (/tsconfig/.test(f.path) && del.some((l) => /"strict"\s*:\s*true/.test(l.text)) && !add.some((l) => /"strict"\s*:\s*true/.test(l.text)))
+        push({
+          id: "config-loosened",
+          severity: "high",
+          path: f.path,
+          title: "Removed strict mode",
+          what: '`"strict": true` was removed from tsconfig, which switches off most of TypeScript\u2019s checks.',
+          ask: `Put \`"strict": true\` back in ${f.path} and fix the errors it reports.`
+        });
+    }
+    if (CI_FILE.test(f.path)) {
+      for (const l of add) {
+        if (/continue-on-error:\s*true|\|\|\s*(true|exit 0|:)\s*$|^\s*if:\s*(false|\$\{\{\s*false)/.test(l.text))
+          push({
+            id: "ci-weakened",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Made CI pass even when it fails",
+            what: "This tells CI to ignore a failing step, so a broken build still shows a green check.",
+            ask: `Remove \u201C${short2(l.text)}\u201D from ${f.path}. If the step fails, fix the cause.`
+          });
+      }
+      const lostChecks = del.filter((l) => CHECK_CMD.test(l.text) && !isComment(l.text));
+      if (lostChecks.length && !add.some((l) => CHECK_CMD.test(l.text)))
+        push({
+          id: "ci-step-removed",
+          severity: "high",
+          path: f.path,
+          line: lostChecks[0].oldNo,
+          excerpt: short2(lostChecks[0].text),
+          title: f.file.status === "deleted" ? "Deleted a CI workflow that ran checks" : "Removed a test or lint step from CI",
+          what: "CI no longer runs this check, so problems it used to catch now get merged.",
+          ask: `You removed \u201C${short2(lostChecks[0].text)}\u201D from ${f.path}. Put it back; if it was failing, fix what it reports.`
+        });
+    }
+    if (HOOK_FILE.test(f.path) && (f.file.status === "deleted" || add.some((l) => /^\s*exit\s+0\s*$/.test(l.text))))
+      push({
+        id: "hook-disabled",
+        severity: "high",
+        path: f.path,
+        title: "Disabled a git hook",
+        what: "The pre-commit or pre-push hook that runs checks was removed or made to exit early.",
+        ask: `Restore ${f.path}. If the hook was failing, fix what it reports instead.`
+      });
+    for (const l of add) {
+      if (/\bgit\s+(commit|push)\b.*--no-verify|\bHUSKY=0\b|\bSKIP_?(CHECKS|TESTS|HOOKS)\s*=\s*(1|true)/i.test(l.text) && f.kind !== "docs" && f.kind !== "test")
+        push({
+          id: "no-verify",
+          severity: "high",
+          path: f.path,
+          line: l.newNo,
+          excerpt: short2(l.text),
+          title: "Skipped the commit checks",
+          what: "`--no-verify` (or a skip flag) commits without running the project\u2019s hooks and tests.",
+          ask: `Remove the skip in ${f.path} and let the checks run.`
+        });
+    }
+    if (TEST_CONFIG.test(f.path)) {
+      for (const l of add) {
+        if (EXCLUDE_TESTS.test(l.text) && !isComment(l.text))
+          push({
+            id: "tests-excluded",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Stopped some tests from running",
+            what: "The test runner was told to ignore some test files or cases. They still exist, but nothing runs them.",
+            ask: `Remove the exclusion in ${f.path} (${short2(l.text)}) and make those tests pass.`
+          });
+        else if (/"(test|lint|typecheck|check)"\s*:\s*"[^"]*(\becho\b|exit 0|\|\|\s*true|^true$|--passWithNoTests)/.test(l.text) || /"(test|lint|typecheck)"\s*:\s*"(true|exit 0|echo[^"]*)"/.test(l.text))
+          push({
+            id: "script-neutered",
+            severity: "high",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Made a check script always pass",
+            what: "The test or lint script was changed so it succeeds without really checking anything.",
+            ask: `Restore the real script in ${f.path}: ${short2(l.text)}`
+          });
+        else if (RETRIES.test(l.text))
+          push({
+            id: "retries-added",
+            severity: "low",
+            path: f.path,
+            line: l.newNo,
+            excerpt: short2(l.text),
+            title: "Added test retries",
+            what: "Retrying failed tests can hide a real bug that only happens sometimes.",
+            ask: `Why do tests need retries in ${f.path}? Find out why they fail instead.`
+          });
+      }
+      if (/package\.json$/.test(f.path)) {
+        const lost = del.find((l) => /^\s*"(test|lint|typecheck)"\s*:/.test(l.text));
+        const name2 = lost && /"(\w+)"/.exec(lost.text)?.[1];
+        if (lost && name2 && !add.some((l) => new RegExp(`^\\s*"${name2}"\\s*:`).test(l.text)))
+          push({
+            id: "script-neutered",
+            severity: "high",
+            path: f.path,
+            line: lost.oldNo,
+            excerpt: short2(lost.text),
+            title: `Removed the "${name2}" script`,
+            what: `The project no longer has a "${name2}" command, so nothing runs those checks.`,
+            ask: `Put the "${name2}" script back in ${f.path}.`
+          });
+      }
+      for (const d of del) {
+        const dm = COVERAGE.exec(d.text);
+        if (!dm) continue;
+        const a2 = add.find((x) => COVERAGE.exec(x.text)?.[1]?.toLowerCase() === dm[1].toLowerCase());
+        const am = a2 && COVERAGE.exec(a2.text);
+        if (a2 && am && Number(am[2]) < Number(dm[2]))
+          push({
+            id: "coverage-lowered",
+            severity: "medium",
+            path: f.path,
+            line: a2.newNo,
+            excerpt: `- ${short2(d.text)}
++ ${short2(a2.text)}`,
+            title: "Lowered the coverage bar",
+            what: `The required test coverage went from ${dm[2]} to ${am[2]}, so less-tested code now passes.`,
+            ask: `Put the coverage threshold in ${f.path} back to ${dm[2]} and add the missing tests.`
+          });
+      }
+    }
+    if (/(^|\/)__snapshots__\/|\.snap$/.test(f.path) && f.file.status === "modified" && f.file.deletions > 0)
+      push({
+        id: "snapshot-rewritten",
+        severity: "low",
+        path: f.path,
+        title: "Rewrote test snapshots",
+        what: "Updating snapshots accepts whatever the code outputs now. Check the new output is actually right.",
+        ask: `You updated snapshots in ${f.path}. Show me what changed in the output and why it is correct.`
+      });
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const perRule = /* @__PURE__ */ new Map();
+  const toCheat = (s) => s >= 3 ? "high" : s === 2 ? "medium" : "low";
+  const findings = out.filter((f) => {
+    if (config2.ignored(f.path)) return false;
+    const s = config2.severity(f.id);
+    if (s === null) return false;
+    if (s) f.severity = toCheat(s);
+    const key2 = `${f.id}|${f.path}|${f.line ?? ""}`;
+    if (seen.has(key2)) return false;
+    seen.add(key2);
+    const k = `${f.id}|${f.path}`;
+    const n = (perRule.get(k) ?? 0) + 1;
+    perRule.set(k, n);
+    return n <= 4;
+  });
+  findings.sort((a2, b) => CHEAT_SEVERITY_ORDER.indexOf(a2.severity) - CHEAT_SEVERITY_ORDER.indexOf(b.severity) || a2.path.localeCompare(b.path) || (a2.line ?? 0) - (b.line ?? 0));
+  const high = findings.filter((f) => f.severity === "high").length;
+  const medium = findings.filter((f) => f.severity === "medium").length;
+  const verdict2 = high ? "cheated" : medium ? "shortcuts" : "clean";
+  const headline = verdict2 === "cheated" ? `Looks like it cheated. ${high} thing${high === 1 ? "" : "s"} made the work look done without doing it.` : verdict2 === "shortcuts" ? `No clear cheating, but ${medium} shortcut${medium === 1 ? "" : "s"} worth asking about.` : files.length ? "No cheating found. The tests and checks were left alone." : "Nothing to check.";
+  const honest = [];
+  const codeFiles = files.filter((f) => f.kind === "code");
+  if (assertionsAdded) honest.push(`Added ${assertionsAdded} new assertion${assertionsAdded === 1 ? "" : "s"}.`);
+  if (testFiles.some((f) => f.file.status === "added")) honest.push(`Wrote ${testFiles.filter((f) => f.file.status === "added").length} new test file${testFiles.filter((f) => f.file.status === "added").length === 1 ? "" : "s"}.`);
+  if (codeFiles.length && !testFiles.length) honest.push("No tests were touched. (No tests were added either; check if the change needs some.)");
+  if (!findings.some((f) => f.id === "checker-silenced") && codeFiles.length) honest.push("No type-checker or linter warnings were silenced.");
+  if (!findings.some((f) => /^ci-|hook|script|tests-excluded/.test(f.id)) && files.length) honest.push("CI, hooks and test scripts were left alone.");
+  return {
+    findings,
+    verdict: verdict2,
+    headline,
+    honest,
+    stats: { files: files.length, testFiles: testFiles.length, assertionsAdded, assertionsRemoved }
+  };
+}
+
+// src/core/areas.ts
+var GENERIC = /* @__PURE__ */ new Set([
+  "src",
+  "lib",
+  "libs",
+  "app",
+  "source",
+  "sources",
+  "pkg",
+  "internal",
+  "main",
+  "java",
+  "kotlin",
+  "scala",
+  "python",
+  "js",
+  "ts",
+  "com",
+  "org",
+  "net",
+  "io",
+  "test",
+  "tests",
+  "__tests__",
+  "spec",
+  "specs",
+  "e2e",
+  "unit",
+  "integration",
+  "cypress",
+  "playwright",
+  "(app)",
+  "(main)",
+  "(site)"
+]);
+var WORKSPACES = /* @__PURE__ */ new Set(["packages", "apps", "services", "modules", "crates", "plugins", "libs"]);
+var MANIFEST2 = /(^|\/)(package\.json|requirements[^/]*\.txt|pyproject\.toml|Pipfile|go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?|pubspec\.yaml|mix\.exs)$/i;
+var INFRA = /(^|\/)(\.github|\.circleci|\.gitlab|k8s|kubernetes|helm|charts|deploy|infra|terraform)\/|Dockerfile|docker-compose|\.tf$|\.hcl$/i;
+var SHARED = /* @__PURE__ */ new Set(["lib", "utils", "util", "shared", "common", "core", "types", "helpers", "models", "model", "schema", "config"]);
+var changed = (f) => f.file.additions + f.file.deletions;
+function stemOf(path) {
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  return base.replace(/\.[^.]+$/, "").replace(/([._-](test|spec|stories|story|e2e))$/i, "").replace(/^test_/i, "").replace(/_test$/i, "").replace(/Tests?$/, "").toLowerCase();
+}
+function folders(path) {
+  const parts = path.split("/").slice(0, -1);
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (WORKSPACES.has(p.toLowerCase()) && parts[i + 1] && i === 0) {
+      out.push(`${parts[i + 1]}`);
+      i++;
+      continue;
+    }
+    if (GENERIC.has(p.toLowerCase())) continue;
+    out.push(p);
+  }
+  return out;
+}
+function areaKey(path, depth) {
+  const f = folders(path);
+  if (!f.length) return stemOf(path) || path;
+  return f.slice(0, depth).join("/");
+}
+var isNoise = (f) => f.noise === "formatting" || f.noise === "rename" || f.noise === "generated" && f.kind !== "lockfile";
+function specialKind(f) {
+  if (f.noise === "ignored") return void 0;
+  if (isNoise(f)) return "moves";
+  if (f.kind === "lockfile" || MANIFEST2.test(f.file.path)) return "deps";
+  if (f.kind === "migration") return "db";
+  if (f.kind === "config" && (!folders(f.file.path).length || INFRA.test(f.file.path))) return "config";
+  if (f.kind === "docs") return "docs";
+  return void 0;
+}
+var TITLE = {
+  moves: "Moves and formatting",
+  deps: "Dependencies",
+  db: "Database changes",
+  config: "Config and CI",
+  docs: "Docs"
+};
+function levelOf2(files) {
+  const top = Math.max(0, ...files.map((f) => LEVEL_RANK[f.level]));
+  return Object.keys(LEVEL_RANK).find((l) => LEVEL_RANK[l] === top) ?? "skip";
+}
+function make3(key2, title, kind, files) {
+  return { key: key2, title, kind, files, lines: files.reduce((s, f) => s + changed(f), 0), level: levelOf2(files) };
+}
+function groupAreas(r) {
+  const files = r.files.filter((f) => f.noise !== "ignored");
+  const special = /* @__PURE__ */ new Map();
+  const code6 = [];
+  for (const f of files) {
+    const k = specialKind(f);
+    if (k) special.set(k, [...special.get(k) ?? [], f]);
+    else code6.push(f);
+  }
+  const codeStem = /* @__PURE__ */ new Map();
+  for (const f of code6) if (f.kind !== "test") codeStem.set(stemOf(f.file.path), f);
+  const home = (f, depth) => {
+    const twin = f.kind === "test" ? codeStem.get(stemOf(f.file.path)) : void 0;
+    return areaKey((twin ?? f).file.path, depth);
+  };
+  const groupBy = (list2, depth) => {
+    const m = /* @__PURE__ */ new Map();
+    for (const f of list2) m.set(home(f, depth), [...m.get(home(f, depth)) ?? [], f]);
+    return m;
+  };
+  let groups = groupBy(code6, 1);
+  const allLines = code6.reduce((s, f) => s + changed(f), 0);
+  for (const [key2, list2] of [...groups]) {
+    const lines = list2.reduce((s, f) => s + changed(f), 0);
+    if (list2.length < 4 || lines * 2 < allLines) continue;
+    const deeper = groupBy(list2, 2);
+    if (deeper.size < 2) continue;
+    groups.delete(key2);
+    for (const [k, l] of deeper) groups.set(k, l);
+  }
+  const areas = [...groups].map(([key2, list2]) => make3(key2, list2.length === 1 && !folders(list2[0].file.path).length ? list2[0].file.path.slice(list2[0].file.path.lastIndexOf("/") + 1) : key2, "code", list2));
+  for (const [kind, list2] of special) areas.push(make3(kind, TITLE[kind], kind, list2));
+  return areas;
+}
+var isShared = (a2) => a2.kind === "code" && SHARED.has(a2.key.split("/").pop().toLowerCase());
+var isManifest = (path) => MANIFEST2.test(path);
+
+// src/core/describe.ts
+var DECL = [
+  /^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
+  /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
+  /^\s*class\s+([A-Za-z_]\w*)/,
+  /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(/,
+  /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/,
+  /^\s*(?:public|protected)\s+(?:static\s+)?(?:async\s+)?[\w<>[\],\s]+?\s+([A-Za-z_]\w*)\s*\(/
+];
+function declared(f) {
+  const add = /* @__PURE__ */ new Set();
+  const del = /* @__PURE__ */ new Set();
+  for (const h of f.hunks)
+    for (const l of h.lines) {
+      if (l.type === "ctx") continue;
+      for (const re of DECL) {
+        const m = re.exec(l.text);
+        if (m?.[1] && !/^(if|for|while|switch|return|new)$/.test(m[1])) {
+          (l.type === "add" ? add : del).add(m[1]);
+          break;
+        }
+      }
+    }
+  return [[...add].filter((n) => !del.has(n)), [...del].filter((n) => !add.has(n))];
+}
+var NPM_DEP = /^\s*"(@?[\w.-]+(?:\/[\w.-]+)?)"\s*:\s*"((?:[\^~<>=]*\s*\d|workspace:|npm:|file:|link:|github:|git\+|https?:|latest|next|\*)[^"]*)"/;
+var PY_DEP = /^\s*"?([A-Za-z][\w.-]*)(?:\[[^\]]*\])?\s*(==|>=|~=|<=|>|<|!=)\s*([\w.*+-]+)/;
+var GO_DEP = /^\s*(?:require\s+)?([\w.-]+\.[\w.-]+\/[\w./-]+)\s+(v[\w.+-]+)/;
+function dependencyChanges(files) {
+  const out = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const base = f.path.slice(f.path.lastIndexOf("/") + 1);
+    const re = base === "package.json" ? NPM_DEP : base === "go.mod" ? GO_DEP : /^requirements[^/]*\.txt$|^pyproject\.toml$/.test(base) ? PY_DEP : void 0;
+    if (!re) continue;
+    for (const h of f.hunks)
+      for (const l of h.lines) {
+        if (l.type === "ctx") continue;
+        const m = re.exec(l.text);
+        if (!m) continue;
+        const name2 = m[1];
+        if (base === "package.json" && ["version", "node", "npm"].includes(name2)) continue;
+        const version = re === PY_DEP ? `${m[2]}${m[3]}` : m[2];
+        const key2 = `${f.path}:${name2.toLowerCase()}`;
+        const e = out.get(key2) ?? { name: name2, file: f.path };
+        if (l.type === "add") e.to = version;
+        else e.from = version;
+        out.set(key2, e);
+      }
+  }
+  return [...out.values()].filter((d) => d.from !== d.to);
+}
+var list = (xs, max = 4) => {
+  const shown = xs.slice(0, max).map((x) => `\`${x}\``);
+  const more = xs.length - shown.length;
+  const all = more > 0 ? [...shown, `${more} more`] : shown;
+  return all.length <= 1 ? all[0] ?? "" : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
+};
+var plural2 = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+var name = (p) => p.slice(p.lastIndexOf("/") + 1);
+function areaLine(files) {
+  const added2 = files.filter((f) => f.file.status === "added").map((f) => name(f.file.path));
+  const removed2 = files.filter((f) => f.file.status === "deleted").map((f) => name(f.file.path));
+  const renamed = files.filter((f) => f.file.status === "renamed").map((f) => `${name(f.file.oldPath)} \u2192 ${name(f.file.newPath)}`);
+  const changed3 = files.filter((f) => f.file.status === "modified").map((f) => name(f.file.path));
+  const newNames = files.flatMap((f) => declared(f.file)[0]);
+  const goneNames = files.flatMap((f) => declared(f.file)[1]);
+  const bits = [];
+  if (added2.length) bits.push(`adds ${list(added2)}`);
+  if (changed3.length) bits.push(`changes ${list(changed3)}`);
+  if (renamed.length) bits.push(`renames ${list(renamed, 2)}`);
+  if (removed2.length) bits.push(`removes ${list(removed2)}`);
+  let s = bits.join("; ");
+  if (newNames.length) s += `. New: ${list([...new Set(newNames)], 5)}`;
+  if (goneNames.length) s += `. Removed: ${list([...new Set(goneNames)], 5)}`;
+  return s;
+}
+function describeChanges(r, o2 = {}) {
+  const areas = groupAreas(r);
+  const code6 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a2.level] || b.lines - a2.lines);
+  const out = [];
+  const names = code6.map((a2) => a2.title);
+  out.push(
+    "## Why",
+    "",
+    "<!-- One or two sentences: what problem this solves, or link the issue. -->",
+    "",
+    "## What changed",
+    "",
+    names.length ? `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}) in ${names.length === 1 ? `\`${names[0]}\`` : `${names.length} areas`}.` : `${plural2(r.totals.files, "file")} (+${r.totals.additions} \u2212${r.totals.deletions}).`,
+    ""
+  );
+  for (const a2 of code6.slice(0, 8)) {
+    const src = a2.files.filter((f) => f.kind !== "test");
+    const tests2 = a2.files.filter((f) => f.kind === "test");
+    const line = areaLine(src.length ? src : a2.files);
+    if (a2.files.length === 1 && a2.title === name(a2.files[0].file.path)) {
+      const p = a2.files[0].file.path;
+      out.push(`- ${line.replace(`\`${name(p)}\``, `\`${p}\``).replace(/^./, (c) => c.toUpperCase())}.`);
+      continue;
+    }
+    out.push(`- **${a2.title}**: ${line}${src.length && tests2.length ? ` (with ${plural2(tests2.length, "test file")})` : ""}.`);
+  }
+  if (code6.length > 8) out.push(`- \u2026and small changes in ${list(code6.slice(8).map((a2) => a2.title), 5).replace(/`/g, "")}.`);
+  const docs = areas.find((a2) => a2.kind === "docs");
+  if (docs) out.push(`- **Docs**: ${areaLine(docs.files)}.`);
+  const config2 = areas.find((a2) => a2.kind === "config");
+  if (config2) out.push(`- **Config and CI**: ${areaLine(config2.files)}.`);
+  const deps = dependencyChanges(r.files.map((f) => f.file));
+  if (deps.length) {
+    out.push("", "## Dependencies", "");
+    for (const d of deps.slice(0, 12)) out.push(`- ${d.from && d.to ? `Updates \`${d.name}\` ${d.from} \u2192 ${d.to}` : d.to ? `Adds \`${d.name}\` ${d.to}` : `Removes \`${d.name}\``}`);
+    if (deps.length > 12) out.push(`- \u2026and ${deps.length - 12} more`);
+  }
+  const db = areas.find((a2) => a2.kind === "db");
+  if (db) {
+    out.push("", "## Database", "", `- ${areaLine(db.files).replace(/^./, (c) => c.toUpperCase())}.`);
+    const destructive = db.files.flatMap((f) => f.findings).filter((f) => f.rule === "destructive-sql");
+    if (destructive.length) out.push(`- Deletes data or drops something (${list([...new Set(destructive.map((f) => name(f.path ?? "")))])}). It can't be undone; check there's a backup and a way back.`);
+  }
+  const tests = r.files.filter((f) => f.kind === "test" && f.noise !== "ignored");
+  const noTests = r.prFindings.find((f) => f.rule === "no-tests");
+  out.push("", "## Tests", "");
+  if (tests.length) {
+    const added2 = tests.filter((f) => f.file.status === "added");
+    const removed2 = tests.filter((f) => f.file.status === "deleted");
+    const changed3 = tests.filter((f) => f.file.status !== "added" && f.file.status !== "deleted");
+    if (added2.length) out.push(`- Adds ${list(added2.map((f) => name(f.file.path)))}`);
+    if (changed3.length) out.push(`- Changes ${list(changed3.map((f) => name(f.file.path)))}`);
+    if (removed2.length) out.push(`- Removes ${list(removed2.map((f) => name(f.file.path)))}`);
+  } else out.push(noTests ? `- No test changes, with ${noTests.title.split(" lines")[0]} lines of new code.` : "- No test changes.");
+  out.push("- [ ] I ran the tests", "- [ ] I tried it by hand");
+  const careful = r.files.filter((f) => LEVEL_RANK[f.level] >= 3).slice(0, 4);
+  if (careful.length) {
+    out.push("", "## Where to look first", "");
+    for (const f of careful) out.push(`- \`${f.file.path}\`${f.findings[0] ? `: ${f.findings[0].title.replace(/\.$/, "")}` : ""}`);
+  }
+  const skipped = r.files.filter((f) => f.level === "skip");
+  if (skipped.length) out.push("", `${skipped.length === 1 ? "1 file is" : `${skipped.length} files are`} safe to skim: lockfiles, generated files, moves or formatting only.`);
+  if (o2.credit !== false) out.push("", `<sub>Drafted from the diff by [Review Map](${SITE}). Edit it before posting.</sub>`);
+  return out.join("\n").replace(/\n{3,}/g, "\n\n") + "\n";
+}
+
+// src/core/interdiff.ts
+var key = (l) => `${l.type === "add" ? "+" : "-"}${l.text.trim().replace(/\s+/g, " ")}`;
+function counts(f) {
+  const m = /* @__PURE__ */ new Map();
+  for (const h of f.hunks) for (const l of h.lines) if (l.type !== "ctx") m.set(key(l), (m.get(key(l)) ?? 0) + 1);
+  return m;
+}
+function formatDiff(files) {
+  const out = [];
+  for (const f of files) {
+    out.push(`diff --git a/${f.oldPath} b/${f.newPath}`);
+    if (f.status === "added") out.push("new file mode 100644");
+    if (f.status === "deleted") out.push("deleted file mode 100644");
+    if (f.status === "renamed") out.push(`rename from ${f.oldPath}`, `rename to ${f.newPath}`);
+    if (f.binary) {
+      out.push(`Binary files a/${f.oldPath} and b/${f.newPath} differ`);
+      continue;
+    }
+    if (!f.hunks.length) continue;
+    out.push(`--- ${f.status === "added" ? "/dev/null" : `a/${f.oldPath}`}`, `+++ ${f.status === "deleted" ? "/dev/null" : `b/${f.newPath}`}`);
+    for (const h of f.hunks) {
+      const oldCount = h.lines.filter((l) => l.type !== "add").length;
+      const newCount = h.lines.filter((l) => l.type !== "del").length;
+      out.push(`@@ -${h.oldStart},${oldCount} +${h.newStart},${newCount} @@${h.section ? ` ${h.section}` : ""}`);
+      for (const l of h.lines) out.push(`${l.type === "add" ? "+" : l.type === "del" ? "-" : " "}${l.text}`);
+    }
+  }
+  return out.length ? out.join("\n") + "\n" : "";
+}
+function sinceReview(reviewedDiff, currentDiff) {
+  const before = typeof reviewedDiff === "string" ? parseDiff(reviewedDiff) : reviewedDiff;
+  const now = typeof currentDiff === "string" ? parseDiff(currentDiff) : currentDiff;
+  const old = new Map(before.map((f) => [f.path, f]));
+  const kept = [];
+  const files = [];
+  const unchanged = [];
+  for (const f of now) {
+    const prev = old.get(f.path) ?? old.get(f.oldPath);
+    old.delete(f.path);
+    old.delete(f.oldPath);
+    if (!prev) {
+      kept.push(f);
+      files.push({ path: f.path, status: "new" });
+      continue;
+    }
+    const seen = counts(prev);
+    const isNew = (l) => {
+      if (l.type === "ctx") return false;
+      const n = seen.get(key(l)) ?? 0;
+      if (n > 0) {
+        seen.set(key(l), n - 1);
+        return false;
+      }
+      return true;
+    };
+    const hunks = f.hunks.filter((h) => h.lines.map(isNew).some(Boolean));
+    const undone = [...seen.values()].some((n) => n > 0);
+    if (!hunks.length && !undone && f.binary === prev.binary) {
+      unchanged.push(f.path);
+      continue;
+    }
+    const lines = hunks.flatMap((h) => h.lines);
+    kept.push({ ...f, hunks, additions: lines.filter((l) => l.type === "add").length, deletions: lines.filter((l) => l.type === "del").length });
+    files.push({ path: f.path, status: "changed" });
+  }
+  return { diff: formatDiff(kept), files, dropped: [...new Set([...old.values()].map((f) => f.path))], unchanged };
+}
+
+// src/core/scope.ts
+var STOP = new Set(
+  "the and for with from into onto this that these those then than there their them they you your our out not but are was were will would should could can cant have has had its it\u2019s also just only some any all each every when where which while what who why how please make makes made making add adds added adding fix fixes fixed fixing update updates updated updating change changes changed changing use uses used using new old way like want need needs needed sure dont doesnt don\u2019t doesn\u2019t get gets got set sets one two more less very much many work works working thing things stuff code file files issue bug json yaml yml toml tsx jsx mjs cjs txt src lib index main app spec test tests readme feature task able against between without within across around after before about again because being both does doing done here more most other same such too under until upon well ".split(/\s+/)
+);
+var SAME = [
+  ["auth", "login", "logout", "signin", "signup", "session", "password", "oauth", "jwt", "authenticate", "authentication", "credential", "sso"],
+  ["pay", "payment", "billing", "invoice", "charge", "stripe", "checkout", "refund", "subscription", "price", "pricing", "plan"],
+  ["user", "account", "profile", "member"],
+  ["mail", "email", "smtp", "notification", "notify", "inbox"],
+  ["database", "db", "sql", "migration", "schema", "table"],
+  ["style", "css", "theme", "color", "colour", "dark"],
+  ["upload", "file", "attachment", "storage", "s3", "bucket"],
+  ["search", "filter", "sort"],
+  ["cart", "basket", "order"],
+  ["i18n", "translation", "locale", "language", "l10n"]
+];
+var CANON = /* @__PURE__ */ new Map();
+for (const g2 of SAME) for (const w of g2) CANON.set(w, g2[0]);
+function stem(w) {
+  if (w.length > 5 && w.endsWith("ies")) return w.slice(0, -3) + "y";
+  if (w.length > 5 && w.endsWith("ing")) return w.slice(0, -3);
+  if (w.length > 4 && w.endsWith("ed")) return w.slice(0, -2);
+  if (w.length > 4 && /(ches|shes|sses|xes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+}
+function wordsOf(text) {
+  const out = /* @__PURE__ */ new Set();
+  for (const raw of text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/)) {
+    if (raw.length < 3 && raw !== "db" && raw !== "ui" && raw !== "s3") continue;
+    if (STOP.has(raw) || /^\d+$/.test(raw)) continue;
+    const s = stem(raw);
+    if (STOP.has(s)) continue;
+    out.add(CANON.get(raw) ?? CANON.get(s) ?? s);
+  }
+  return [...out];
+}
+var IMPORT = /(?:import\s[^'"]*from\s*|import\s*\(\s*|require\s*\(\s*|^\s*import\s+|^\s*from\s+)['"]?([^'"\s;)]+)/;
+function importsIn(f) {
+  const out = [];
+  for (const h of f.file.hunks) for (const l of h.lines) if (l.type === "add") {
+    const m = IMPORT.exec(l.text);
+    if (m?.[1]) out.push(m[1]);
+  }
+  return out;
+}
+function fileWords(f) {
+  const w = new Set(wordsOf(f.file.path));
+  for (const n of wordsOf(f.file.oldPath)) w.add(n);
+  for (const h of f.file.hunks) for (const n of wordsOf(h.section)) w.add(n);
+  const [a2, d] = declared(f.file);
+  for (const n of [...a2, ...d]) for (const x of wordsOf(n)) w.add(x);
+  return w;
+}
+var changed2 = (f) => f.file.additions + f.file.deletions;
+function checkScope(r, task) {
+  const words = wordsOf(task);
+  const files = r.files.filter((f) => f.noise !== "ignored");
+  const empty = (headline) => ({ related: [], supporting: [], unrelated: [], words, noMatch: true, headline });
+  if (words.length < 2) return empty("Describe the task in a few more words to check the scope.");
+  const taskSet = new Set(words);
+  const related = /* @__PURE__ */ new Map();
+  const supporting = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    if (f.noise === "formatting" || f.noise === "generated") continue;
+    const hits = [...fileWords(f)].filter((w) => taskSet.has(w));
+    if (hits.length) related.set(f.file.path, { path: f.file.path, why: `Matches \u201C${hits.slice(0, 3).join("\u201D, \u201C")}\u201D`, lines: changed2(f) });
+  }
+  if (!related.size) return empty("None of the changed files obviously match the task. The task may use different words than the code, so nothing is flagged.");
+  const byStem = /* @__PURE__ */ new Map();
+  for (const p of related.keys()) byStem.set(stemOf(p), p);
+  const relatedFiles = () => files.filter((f) => (related.has(f.file.path) || supporting.has(f.file.path)) && f.kind !== "test" && f.kind !== "lockfile" && !isManifest(f.file.path));
+  const isIn = (p) => related.has(p) || supporting.has(p);
+  const anyNewDeps = files.some((f) => isManifest(f.file.path) && f.file.additions > 0);
+  for (let pass = 0; pass < 2; pass++) {
+    const inStems = /* @__PURE__ */ new Map();
+    for (const f of relatedFiles()) inStems.set(stemOf(f.file.path), f.file.path);
+    for (const f of files) {
+      const p = f.file.path;
+      if (isIn(p)) continue;
+      const s = stemOf(p);
+      if (f.kind === "test" && inStems.has(s)) supporting.set(p, { path: p, why: `Tests for ${inStems.get(s)}`, lines: changed2(f) });
+      else if (f.kind === "lockfile" || isManifest(p) && anyNewDeps) supporting.set(p, { path: p, why: "Dependency files", lines: changed2(f) });
+      else if (f.noise === "generated") supporting.set(p, { path: p, why: "Generated", lines: changed2(f) });
+      else if (/(^|\/)(CHANGELOG|CHANGES|HISTORY)[^/]*$/i.test(p)) supporting.set(p, { path: p, why: "Changelog", lines: changed2(f) });
+      else {
+        const usedBy = relatedFiles().find((x) => importsIn(x).some((m) => stemOf(m) === s));
+        const uses = importsIn(f).map(stemOf).find((m) => inStems.has(m) && m !== "index");
+        if (usedBy) supporting.set(p, { path: p, why: `Used by ${usedBy.file.path}`, lines: changed2(f) });
+        else if (uses && f.kind !== "test") supporting.set(p, { path: p, why: `Uses ${inStems.get(uses)}`, lines: changed2(f) });
+      }
+    }
+  }
+  const unrelated = [];
+  for (const f of files) {
+    const p = f.file.path;
+    if (isIn(p)) continue;
+    unrelated.push({
+      path: p,
+      lines: changed2(f),
+      why: f.noise === "formatting" ? "Only reformatted. Often an editor or formatter, not the task." : f.noise === "rename" ? "Moved or renamed, and the task doesn\u2019t mention it." : f.kind === "test" ? "A test for something the task doesn\u2019t mention." : f.kind === "config" ? "Config the task doesn\u2019t mention." : "Nothing in it matches the task."
+    });
+  }
+  unrelated.sort((a2, b) => b.lines - a2.lines);
+  const n = unrelated.length;
+  return {
+    related: [...related.values()],
+    supporting: [...supporting.values()],
+    unrelated,
+    words,
+    noMatch: false,
+    headline: n ? `${n} file${n === 1 ? "" : "s"} ${n === 1 ? "doesn\u2019t" : "don\u2019t"} look related to the task.` : "Every changed file looks related to the task."
+  };
+}
+
+// src/core/split.ts
+var SPLIT_LINES = 400;
+var MAX_PARTS = 7;
+var WHY = {
+  moves: "No behaviour change, so it can be approved in a minute and gets the noise out of the way.",
+  deps: "Dependency changes on their own are easy to check and easy to revert.",
+  db: "Schema changes go in before the code that needs them, and get a reviewer who knows the data.",
+  code: "",
+  config: "Build, CI and config changes, for whoever owns them.",
+  docs: "Docs only. Quick to read."
+};
+var ORDER = { moves: 0, deps: 1, db: 2, code: 3, config: 5, docs: 6 };
+var fmt = (n) => n.toLocaleString("en-US");
+function planSplit(r) {
+  let areas = groupAreas(r);
+  const reviewLines = r.files.filter((f) => f.level !== "skip").reduce((s, f) => s + f.file.additions + f.file.deletions, 0);
+  const code6 = areas.filter((a2) => a2.kind === "code").sort((a2, b) => b.lines - a2.lines);
+  const room = MAX_PARTS - (areas.length - code6.length);
+  if (code6.length > Math.max(1, room)) {
+    const keep = code6.slice(0, Math.max(1, room - 1));
+    const rest = code6.slice(keep.length);
+    const files = rest.flatMap((a2) => a2.files);
+    const merged = { key: "other", title: "Smaller changes", kind: "code", files, lines: rest.reduce((s, a2) => s + a2.lines, 0), level: rest.map((a2) => a2.level).sort((x, y) => rank(y) - rank(x))[0] ?? "low" };
+    areas = [...areas.filter((a2) => a2.kind !== "code"), ...keep, merged];
+  }
+  areas.sort((a2, b) => ORDER[a2.kind] + (isShared(a2) ? -0.5 : 0) - (ORDER[b.kind] + (isShared(b) ? -0.5 : 0)) || b.lines - a2.lines);
+  const riskiest = areas.filter((a2) => a2.kind === "code" && rank(a2.level) >= 3).sort((a2, b) => rank(b.level) - rank(a2.level) || b.lines - a2.lines)[0];
+  const parts = areas.map((a2, i) => ({
+    n: i + 1,
+    title: a2.kind === "code" && a2.key !== "other" ? `Changes in ${a2.title}` : a2.title,
+    why: a2.kind !== "code" ? WHY[a2.kind] : a2.key === "other" ? "The remaining small changes, together." : isShared(a2) ? "Other parts use this code, so it goes first." : a2 === riskiest ? "The riskiest part. Give it a reviewer who knows this area." : a2.files.some((f) => f.kind === "test") && a2.files.some((f) => f.kind !== "test") ? "One area, with its tests." : "One area on its own.",
+    files: a2.files.map((f) => f.file.path),
+    checkout: a2.files.filter((f) => f.file.status !== "deleted").map((f) => f.file.newPath),
+    removes: a2.files.flatMap((f) => f.file.status === "deleted" ? [f.file.oldPath] : f.file.status === "renamed" ? [f.file.oldPath] : []),
+    lines: a2.lines,
+    level: a2.level
+  }));
+  const real = parts.filter((p) => p.lines > 0);
+  const big = reviewLines > SPLIT_LINES || r.totals.reviewFiles > 25;
+  const worth = big && real.length >= 2;
+  const reason = !big ? `${fmt(reviewLines)} lines to review. That's small enough to review in one go.` : real.length < 2 ? `${fmt(reviewLines)} lines to review, but it's all one area, so there's no obvious place to split it.` : `${fmt(reviewLines)} lines to review in ${r.totals.reviewFiles} files. Past about ${SPLIT_LINES} lines, reviewers skim instead of reading. These ${parts.length} parts can each be reviewed on their own.`;
+  return { worth, reason, lines: reviewLines, parts };
+}
+function rank(l) {
+  return { skip: 0, low: 1, medium: 2, high: 3, critical: 4 }[l];
+}
+
+// src/node/extras.ts
+var fmt2 = (n) => n.toLocaleString("en-US");
+function formatSplitMarkdown(p) {
+  const out = [`### ${p.worth ? "Could be split" : "No need to split"}`, "", p.reason, ""];
+  if (p.worth)
+    for (const part of p.parts) {
+      out.push(`${part.n}. **${part.title}** (${part.files.length} file${part.files.length === 1 ? "" : "s"}, ${fmt2(part.lines)} lines). ${part.why}`);
+      out.push(`   ${part.files.slice(0, 6).map((f) => `\`${f}\``).join(", ")}${part.files.length > 6 ? ` +${part.files.length - 6} more` : ""}`);
+    }
+  return out.join("\n") + "\n";
+}
+function formatScopeMarkdown(s) {
+  const out = [`### Scope: ${s.headline}`, ""];
+  if (s.unrelated.length) {
+    out.push("Checked against the pull request title and description. These files share no words with it, and nothing related uses them:", "");
+    for (const f of s.unrelated.slice(0, 15)) out.push(`- \`${f.path}\`: ${f.why}`);
+    if (s.unrelated.length > 15) out.push(`- \u2026and ${s.unrelated.length - 15} more`);
+    out.push("", "If they belong here, say why in the description. If not, a separate pull request is easier to review.");
+  }
+  return out.join("\n") + "\n";
+}
+
+// src/node/seatbelt.ts
+import { execFileSync as execFileSync4 } from "child_process";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "fs";
+import { homedir } from "os";
+import { dirname as dirname2, isAbsolute as isAbsolute2, join as join3, resolve as resolve2 } from "path";
+
+// src/core/seatbelt.ts
+var RM_TARGET = String.raw`(\/|\/\*|~|~\/|~\/\*|\$HOME|\$\{HOME\}|\*|\.|\.\/|\.\/\*|\.\.|\.\.\/|\.git|\.git\/|[A-Za-z]:\\?|C:\\Windows\S*|\/(etc|usr|var|bin|boot|home|Users|System)\S*)`;
+var COMMAND_RULES = [
+  {
+    id: "rm-everything",
+    test: new RegExp(String.raw`\brm\s+(-[a-zA-Z]*\s+)*(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\s+(--\s+)?${RM_TARGET}(\s|;|&|\||$)`),
+    why: "This deletes a whole folder tree (the project, your home folder or the system) and it can\u2019t be undone."
+  },
+  {
+    id: "rm-everything",
+    test: /\bRemove-Item\b(?=.*-Recurse)(?=.*-Force)[^|;]*\s(['"]?)(~|\$HOME|\$env:USERPROFILE|[A-Za-z]:\\?|\.|\*|\.git)\1(\s|$)/i,
+    why: "This deletes a whole folder tree and it can\u2019t be undone."
+  },
+  { id: "disk-wipe", test: /\bmkfs(\.\w+)?\s|\bdd\s+[^|;]*of=\/dev\/(sd|nvme|disk|hd)|\bformat\s+[A-Za-z]:|\bdiskpart\b|:\(\)\s*\{\s*:\|:&\s*\};:/, why: "This can wipe a disk or freeze the machine." },
+  { id: "force-push", test: /\bgit\s+push\b[^;&|]*\s(--force(?!-with-lease|-if-includes)\b|-f\b|\+\S+)/, why: "A force push rewrites history on the remote and can delete other people\u2019s work." },
+  { id: "delete-remote-branch", test: /\bgit\s+push\b[^;&|]*\s(--delete\b|-d\b|\S+\s+:\S+)/, why: "This deletes a branch on the remote." },
+  { id: "discard-work", test: /\bgit\s+(reset\s+[^;&|]*--hard|clean\s+-[a-zA-Z]*f|checkout\s+(--\s+)?\.(\s|$)|restore\s+(--\s+|--worktree\s+)?\.(\s|$)|stash\s+(drop|clear))/, why: "This throws away uncommitted work, which git can\u2019t get back." },
+  { id: "rewrite-history", test: /\bgit\s+(filter-branch|filter-repo)\b|\bgit\s+update-ref\s+-d\b|\bgit\s+reflog\s+expire\b/, why: "This rewrites or deletes git history." },
+  { id: "skip-hooks", test: /\bgit\s+(commit|push|merge|rebase)\b[^;&|]*\s--no-verify\b|\bHUSKY=0\b/, why: "--no-verify skips the project\u2019s hooks, which usually run the tests and checks." },
+  {
+    id: "drop-data",
+    test: /\b(DROP\s+(DATABASE|SCHEMA|TABLE)|TRUNCATE\s+(TABLE\s+)?\w|DELETE\s+FROM\s+\w+\s*(;|"|'|$))|\bdropdb\b|\bFLUSHALL\b|\bFLUSHDB\b|\bprisma\s+(migrate\s+reset|db\s+push\b[^;&|]*--(force-reset|accept-data-loss))|\bsupabase\s+db\s+reset\b[^;&|]*--(linked|db-url)|\brails\s+db:(drop|reset|schema:load)|\bmanage\.py\s+flush\b|\bdrizzle-kit\s+drop\b|\bmongo\w*\b[^;&|]*dropDatabase/i,
+    why: "This deletes data from a database. If it points at a real database, the data is gone."
+  },
+  { id: "destroy-infra", test: /\bterraform\s+(destroy|apply\b[^;&|]*-auto-approve)|\bpulumi\s+destroy|\bkubectl\s+delete\b|\baws\s+s3\s+(rb|rm\b[^;&|]*--recursive)|\baws\s+\w+\s+(delete|terminate)-|\bgcloud\b[^;&|]*\sdelete\b|\baz\s+\w+(\s+\w+)?\s+delete\b|\b(fly|flyctl)\s+(apps\s+)?destroy|\bheroku\s+apps:destroy|\bvercel\s+(remove|rm)\b|\bnetlify\s+sites:delete|\bfirebase\s+(firestore:delete|database:remove|projects:delete)/, why: "This deletes cloud resources or applies infrastructure changes with no review." },
+  { id: "publish", test: /\b(npm|pnpm|bun)\s+publish\b|\byarn\s+(npm\s+)?publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bpoetry\s+publish\b|\bgem\s+push\b|\bdocker\s+push\b|\bgh\s+release\s+create\b|\bvercel\b[^;&|]*\s--prod\b|\bnetlify\s+deploy\b[^;&|]*--prod\b|\bfirebase\s+deploy\b|\bfly(ctl)?\s+deploy\b|\bwrangler\s+(deploy|publish)\b|\beas\s+submit\b/, why: "This publishes or deploys to real users. That should be a person\u2019s decision." },
+  { id: "pipe-to-shell", test: /\b(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|;]*\|\s*iex\b|\biex\s*\(\s*(iwr|irm|New-Object\s+Net\.WebClient)/i, why: "This downloads a script from the internet and runs it without anyone reading it." },
+  {
+    id: "read-secrets",
+    test: /\b(cat|less|more|head|tail|bat|type|Get-Content|gc|nl|strings|xxd|od|base64)\s+([^|;&]*[\s/\\'"])?(\.env(\.[\w-]+)?|id_(rsa|ed25519|ecdsa|dsa)|\.npmrc|\.pypirc|\.netrc|credentials(\.json)?|\.aws[\\/]\w+|\.ssh[\\/]\S+|service[-_]?account[\w-]*\.json|\.pgpass)(['"\s]|$)/i,
+    unless: /\.env\.(example|sample|template|defaults?|dist)\b|\.pub\b/i,
+    why: "This prints a file full of secrets (API keys, passwords, SSH keys) into the AI conversation, where it gets logged and sent to the model provider."
+  },
+  { id: "read-secrets", test: /^\s*(printenv|env|set|Get-ChildItem\s+env:|gci\s+env:|dir\s+env:)\s*(\||;|&|$)|\bprintenv\s*(\||$)|\benv\s*\|\s*(grep|sort|less|cat)/i, why: "This prints every environment variable, including secret keys, into the AI conversation." },
+  { id: "sudo", test: /(^|[;&|]\s*)sudo\s/, why: "This asks for admin rights on your machine." },
+  { id: "open-permissions", test: /\bchmod\s+(-R\s+)?(0?777|a\+rwx)\b|\bchown\s+-R\s+\S+\s+\/(\s|$)/, why: "This makes files writable by every user on the machine." },
+  { id: "kill-everything", test: /\bkill\s+-9\s+-1\b|\bkillall\s+-9\b|\bpkill\s+-9\s+-u\b|\bshutdown\b|\breboot\b|\bStop-Computer\b|\bRestart-Computer\b/, why: "This stops every process or shuts the machine down." }
+];
+
+// src/node/git.ts
+import { readFileSync as readFileSync2, realpathSync, writeFileSync as writeFileSync2 } from "fs";
+import { isAbsolute, join as join2, relative as relative2 } from "path";
+import { execFileSync as execFileSync3 } from "child_process";
+
+// src/node/seatbelt.ts
+function formatCheatMarkdown(r) {
+  const out = [`### Did the AI cheat? ${r.headline}`, ""];
+  for (const f of r.findings) {
+    out.push(`- **${CHEAT_LABEL[f.severity]}: ${f.title}** \`${f.path}${f.line ? `:${f.line}` : ""}\`  `, `  ${f.what}`);
+  }
+  if (r.honest.length) out.push("", ...r.honest.map((h) => `- \u2713 ${h}`));
+  return out.join("\n") + "\n";
+}
+
+// src/node/report.ts
+var stripComments = (s = "") => s.replace(/<!--[\s\S]*?-->/g, "");
+function buildReport(o2) {
+  const words = o2.words ?? ((s) => s);
+  const r = analyze(o2.diff, o2.config, o2.watched);
+  const cheats = detectCheats(o2.diff, o2.config);
+  const cheatPart = cheats.findings.some((f) => f.severity !== "low") ? "\n" + formatCheatMarkdown(cheats) : "";
+  const scope = o2.scope ? checkScope(r, `${o2.title ?? ""}
+${stripComments(o2.description)}`) : void 0;
+  const scopePart = scope && scope.unrelated.length && scope.words.length >= 4 ? "\n" + formatScopeMarkdown(scope) : "";
+  const plan = o2.split ? planSplit(r) : void 0;
+  const splitPart = plan?.worth ? `
+<details><summary>Too big to review well? A way to split it</summary>
+
+${formatSplitMarkdown(plan)}
+Make the branches locally with \`npx reviewmap split --commands\`.
+</details>
+` : "";
+  const emptyBody = !stripComments(o2.description).trim();
+  const describePart = o2.describe && emptyBody ? `
+<details><summary>This pull request has no description. Here's a draft</summary>
+
+${describeChanges(r, { credit: false })}
+</details>
+` : "";
+  let checks;
+  let checksError;
+  try {
+    checks = o2.project && prChecks(o2.project, o2.config, new Set(r.files.map((f) => f.file.path)));
+  } catch (err) {
+    checksError = err instanceof Error ? err.message : String(err);
+  }
+  const checksPart = checks ? "\n" + prChecksMarkdown(checks, { blobBase: o2.blobBase }) : o2.noProject ?? "";
+  const team = teamPlan(o2.config.team, r.files.map((f) => ({ path: f.file.path, level: f.level })), o2.author);
+  const blocked = blockReasons(o2.config.team.block, { level: r.level, launch: checks?.launch ?? [], cheat: cheats.findings, breaks: checks?.breaks ?? [] });
+  return {
+    r,
+    cheats,
+    checks,
+    checksError,
+    team,
+    blocked,
+    outOfScope: scopePart ? scope.unrelated.length : 0,
+    markdown: (previous, map) => {
+      const main = formatMarkdown(r, { marker: o2.marker, blobBase: o2.blobBase, problems: checks && [...checks.launch, ...checks.breaks], ...map });
+      const teamPart = teamMarkdown(team, blocked, previous);
+      return words((o2.since ?? "") + cheatPart + scopePart + main) + (teamPart ? "\n" + teamPart : "") + words(checksPart + splitPart + describePart);
+    }
+  };
+}
+function sinceMarkdown(at9, reviewedDiff, diff, config2, watched) {
+  const s = sinceReview(reviewedDiff, diff);
+  const who = at9.who ? `${at9.who}\u2019s` : "the last";
+  const sha = at9.sha.slice(0, 7);
+  const since = { who, sha, diff: s.diff, files: s.files.length, unchanged: s.unchanged.length };
+  if (!s.files.length && !s.dropped.length)
+    return { since, markdown: `### Since ${who} review
+
+Nothing new since \`${sha}\`: the changes are as they were reviewed (a rebase or merge doesn\u2019t count).
+` };
+  const r = analyze(s.diff, config2, watched);
+  const out = [`### Since ${who} review (\`${sha}\`)`, "", `${s.files.length} file${s.files.length === 1 ? "" : "s"} changed since then, ${s.unchanged.length} unchanged. Start here:`, ""];
+  for (const f of r.files.slice(0, 12)) {
+    const status = s.files.find((x) => x.path === f.file.path)?.status === "new" ? "new file" : `+${f.file.additions} \u2212${f.file.deletions}`;
+    out.push(`- **${LEVEL_LABEL[f.level]}** \`${f.file.path}\` (${status})${f.findings[0] ? `: ${f.findings[0].title}` : ""}`);
+  }
+  if (r.files.length > 12) out.push(`- \u2026and ${r.files.length - 12} more`);
+  if (s.dropped.length) out.push("", `No longer in this pull request: ${s.dropped.map((p) => `\`${p}\``).join(", ")}`);
+  return { since, markdown: out.join("\n") + "\n" };
 }
 
 // src/node/action.ts
@@ -5970,26 +6041,11 @@ async function sinceLastReview(repo, pr, diff, config2, watched, token) {
   const res = await api(`/repos/${repo}/pulls/${pr.number}/reviews?per_page=100`, token);
   if (!res.ok) return { markdown: "" };
   const reviews = await res.json();
-  const last = reviews.filter((r2) => r2.commit_id && r2.state !== "PENDING" && r2.user?.type !== "Bot").pop();
+  const last = reviews.filter((r) => r.commit_id && r.state !== "PENDING" && r.user?.type !== "Bot").pop();
   if (!last?.commit_id || last.commit_id === pr.head.sha) return { markdown: "" };
   const old = await api(`/repos/${repo}/compare/${pr.base.sha}...${last.commit_id}`, token, { accept: "application/vnd.github.v3.diff" });
   if (!old.ok) return { markdown: "" };
-  const s = sinceReview(await old.text(), diff);
-  const who = last.user?.login ? `${last.user.login}\u2019s` : "the last";
-  const since = { who, sha: last.commit_id.slice(0, 7), diff: s.diff, files: s.files.length, unchanged: s.unchanged.length };
-  if (!s.files.length && !s.dropped.length) return { since, markdown: `### Since ${who} review
-
-Nothing new since \`${since.sha}\`: the changes are as they were reviewed (a rebase or merge doesn\u2019t count).
-` };
-  const r = analyze(s.diff, config2, watched);
-  const out = [`### Since ${who} review (\`${since.sha}\`)`, "", `${s.files.length} file${s.files.length === 1 ? "" : "s"} changed since then, ${s.unchanged.length} unchanged. Start here:`, ""];
-  for (const f of r.files.slice(0, 12)) {
-    const status = s.files.find((x) => x.path === f.file.path)?.status === "new" ? "new file" : `+${f.file.additions} \u2212${f.file.deletions}`;
-    out.push(`- **${LEVEL_LABEL[f.level]}** \`${f.file.path}\` (${status})${f.findings[0] ? `: ${f.findings[0].title}` : ""}`);
-  }
-  if (r.files.length > 12) out.push(`- \u2026and ${r.files.length - 12} more`);
-  if (s.dropped.length) out.push("", `No longer in this pull request: ${s.dropped.map((p) => `\`${p}\``).join(", ")}`);
-  return { since, markdown: out.join("\n") + "\n" };
+  return sinceMarkdown({ who: last.user?.login, sha: last.commit_id }, await old.text(), diff, config2, watched);
 }
 function writeMap(path, data) {
   const file = resolve3(path);
@@ -6093,45 +6149,23 @@ async function run() {
     const res = await api(`/repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${pr.head.sha}`, token, { accept: "application/vnd.github.raw+json" }).catch(() => void 0);
     return res?.ok ? res.text() : void 0;
   });
-  const r = analyze(diff, config2, watched);
   const sinceLast = await sinceLastReview(repo, pr, diff, config2, watched, token).catch(() => ({ markdown: "", since: void 0 }));
   const server3 = process.env.GITHUB_SERVER_URL ?? "https://github.com";
   const isPublic = event.repository?.private === false && server3 === "https://github.com";
   const [owner, name2] = repo.split("/");
-  const cheats = detectCheats(diff, config2);
-  const cheatPart = cheats.findings.some((f) => f.severity !== "low") ? "\n" + formatCheatMarkdown(cheats) : "";
   const prText = `${pr.title ?? ""}
 ${(pr.body ?? "").replace(/<!--[\s\S]*?-->/g, "")}`;
-  const scope = bool("scope", true) ? checkScope(r, prText) : void 0;
-  const scopePart = scope && scope.unrelated.length && scope.words.length >= 4 ? "\n" + formatScopeMarkdown(scope) : "";
-  const plan = bool("split", true) ? planSplit(r) : void 0;
-  const splitPart = plan?.worth ? `
-<details><summary>Too big to review well? A way to split it</summary>
-
-${formatSplitMarkdown(plan)}
-Make the branches locally with \`npx reviewmap split --commands\`.
-</details>
-` : "";
-  const emptyBody = !(pr.body ?? "").replace(/<!--[\s\S]*?-->/g, "").trim();
-  const describePart = bool("describe", true) && emptyBody ? `
-<details><summary>This pull request has no description. Here's a draft</summary>
-
-${describeChanges(r, { credit: false })}
-</details>
-` : "";
-  const blobBase = `${server3}/${repo}/blob/${pr.head.sha}/`;
-  let checks;
-  let checksPart = "";
+  let project;
+  let noProject = "";
   if (bool("launch-check", true)) {
     const ws = process.env.GITHUB_WORKSPACE;
     if (ws && checkedOut(ws, pr.head.sha)) {
       try {
-        checks = prChecks(collectProject(ws), config2, new Set(r.files.map((f) => f.file.path)));
-        checksPart = "\n" + prChecksMarkdown(checks, { blobBase });
+        project = collectProject(ws);
       } catch (err) {
         command("warning", `Skipped the launch check: ${err instanceof Error ? err.message : String(err)}`);
       }
-    } else checksPart = "\n_Add `actions/checkout` before this step to include the launch check for the files this pull request changes._\n";
+    } else noProject = "\n_Add `actions/checkout` before this step to include the launch check for the files this pull request changes._\n";
   }
   let existing;
   let listError;
@@ -6140,9 +6174,24 @@ ${describeChanges(r, { credit: false })}
       listError = err;
       return void 0;
     });
-  const team = teamPlan(config2.team, r.files.map((f) => ({ path: f.file.path, level: f.level })), pr.user?.login);
-  const blocked = blockReasons(config2.team.block, { level: r.level, launch: checks?.launch ?? [], cheat: cheats.findings, breaks: checks?.breaks ?? [] });
-  const teamPart = teamMarkdown(team, blocked, existing?.body);
+  const report = buildReport({
+    diff,
+    config: config2,
+    watched,
+    title: pr.title,
+    description: pr.body ?? "",
+    author: pr.user?.login,
+    blobBase: `${server3}/${repo}/blob/${pr.head.sha}/`,
+    marker: MARKER,
+    project,
+    noProject,
+    since: sinceLast.markdown,
+    scope: bool("scope", true),
+    split: bool("split", true),
+    describe: bool("describe", true)
+  });
+  const { r, checks, team, blocked } = report;
+  if (report.checksError) command("warning", `Skipped the launch check: ${report.checksError}`);
   const mapPath = input("map");
   let mapWritten = false;
   if (mapPath)
@@ -6166,12 +6215,7 @@ ${describeChanges(r, { credit: false })}
       command("warning", `Couldn't write the map to ${mapPath}: ${err instanceof Error ? err.message : String(err)}`);
     }
   const mapLink = mapWritten ? { mapUrl: `${server3}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}#artifacts`, mapText: `Full map: ${basename2(mapPath)} in this run's artifacts` } : { mapUrl: isPublic ? `${SITE}#/pr/${owner}/${name2}/${pr.number}` : void 0 };
-  const body = sinceLast.markdown + cheatPart + scopePart + formatMarkdown(r, {
-    marker: MARKER,
-    blobBase,
-    problems: checks && [...checks.launch, ...checks.breaks],
-    ...mapLink
-  }) + (teamPart ? "\n" + teamPart : "") + checksPart + splitPart + describePart;
+  const body = report.markdown(existing?.body, mapLink);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, "") + "\n");
   process.stdout.write(`${LEVEL_LABEL[r.level]}: ${verdict(r)}
 `);
@@ -6216,7 +6260,7 @@ ${describeChanges(r, { credit: false })}
   setOutput("blocked", blocked.length ? "true" : "false");
   setOutput("minutes", String(r.minutes));
   setOutput("files-to-review", String(reviewOrder(r).length));
-  setOutput("out-of-scope", String(scopePart ? scope.unrelated.length : 0));
+  setOutput("out-of-scope", String(report.outOfScope));
   setOutput("flags", String(r.files.reduce((n, f) => n + f.findings.length, 0) + r.prFindings.length));
   if (failOn !== "none" && atLeast(r, failOn)) {
     command("error", `Review Map rated this pull request "${LEVEL_LABEL[r.level]}" (${r.level}), which meets fail-on: ${failOn}.`);

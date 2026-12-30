@@ -1,0 +1,29 @@
+# Review Map on GitLab merge requests. Setup: see "GitLab" in the README.
+reviewmap:
+  stage: test
+  image: node:22
+  needs: []
+  cache: []
+  before_script: []
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    REVIEWMAP_REPO: https://github.com/yuvraj-ships/reviewmap.git
+    REVIEWMAP_REF: v1
+    REVIEWMAP_ARGS: ""
+  script:
+    - REVIEWMAP_DIR=$(mktemp -d)
+    - git clone --quiet --depth 1 --branch "$REVIEWMAP_REF" "$REVIEWMAP_REPO" "$REVIEWMAP_DIR"
+    # For a GitLab with its own certificate authority.
+    - if [ -s "${CI_SERVER_TLS_CA_FILE:-}" ]; then export NODE_EXTRA_CA_CERTS="$CI_SERVER_TLS_CA_FILE"; fi
+    - node "$REVIEWMAP_DIR/gitlab/index.mjs" --map review-map.html $REVIEWMAP_ARGS
+  # 1: blocked by the rules. 2: something went wrong, like a comment that couldn't be posted.
+  allow_failure:
+    exit_codes: 2
+  artifacts:
+    when: always
+    expose_as: Review Map
+    paths:
+      - review-map.html
+    expire_in: 30 days

@@ -389,13 +389,14 @@ They're also tabs in the web app, MCP tools for agents (`check_scope`, `describe
 the Action's comment. Scope is checked against the pull request's own title and description.
 It's word matching, not AI, so it explains every call and won't flag anything when the task matches no file at all.
 
-## Six ways to use it
+## Seven ways to use it
 
 | | Good for |
 | --- | --- |
 | [Web app](#web-app) | Pasting a diff or a public PR link and clicking around the map |
 | [VS Code](#vs-code) | Your branch in review order while you work, with flags on the lines |
 | [GitHub Action](#github-action) | A comment on every pull request, so reviewers start in the right place |
+| [GitLab](#gitlab) | The same comment on merge requests, self-hosted too, with the map as a pipeline artifact |
 | [Command line](#command-line) | Checking your own branch before you push, or failing CI on critical changes |
 | [MCP server](#mcp-server) | Letting Claude Code, Cursor and other agents check their own work |
 | [Browser extension](#browser-extension) | A button on GitHub PR pages that opens the map |
@@ -494,9 +495,61 @@ file by file. It compares the reviewed changes with the current ones, so a rebas
 
 The Action reads `.reviewmap.json` from the base branch, not from the pull request, so a pull request can't loosen its own checks.
 
+### GitLab
+
+Works on gitlab.com and on your own GitLab. Every merge request gets one comment that is updated on every push, with the same
+parts as the GitHub Action's, following the [`.reviewmap.json`](#your-own-settings-reviewmapjson) on the target branch. The
+full map is kept as an offline HTML file in the job's artifacts, so nothing points to an outside web app.
+
+**1. A token to comment with.** GitLab's own `CI_JOB_TOKEN` can't post comments. Create a project access token (or a group one,
+for many projects) with the `api` scope and the Reporter role, or Developer if you use `team.reviewers`. Save it as the CI/CD
+variable `REVIEWMAP_TOKEN`: **masked**, and **not protected**, because protected variables are hidden from most merge requests.
+Anyone who can push a branch can use the variables its pipeline gets, so don't reuse a token that can do more.
+
+**2. The job.** In your `.gitlab-ci.yml`:
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/yuvraj-ships/reviewmap/v1/gitlab/template.yml
+```
+
+It adds a `reviewmap` job in the `test` stage that clones this repository and runs [`gitlab/index.mjs`](gitlab/index.mjs). There's nothing to install.
+If your GitLab or its runners can't reach GitHub, or you'd rather decide yourself when to update, mirror this repository
+into your GitLab and use that:
+
+```yaml
+include:
+  - project: tools/reviewmap
+    file: gitlab/template.yml
+
+reviewmap:
+  variables:
+    REVIEWMAP_REPO: https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.example.com/tools/reviewmap.git
+```
+
+For a private mirror, add your projects to its job token allowlist (Settings → CI/CD → Job token permissions).
+
+| Variable | Default | |
+| --- | --- | --- |
+| `REVIEWMAP_TOKEN` | | The token from step 1. Without it there's no comment, but the report and the rules still work |
+| `REVIEWMAP_REPO`, `REVIEWMAP_REF` | this repository, `v1` | Where the job gets Review Map, and which branch or tag |
+| `REVIEWMAP_ARGS` | | `--fail-on high`, `--no-comment`, or `--skip` with any of `since,scope,split,describe,launch-check,reviewers` |
+
+**The full map.** The comment links to it, and it's listed as "Review Map" on the merge request. It's one file that works everything out in your
+browser and may not connect to anything. With GitLab Pages on your instance it opens directly (for private projects, Pages
+access control has to be on too). Otherwise GitLab offers it as a download, and it works the same from disk. It contains the diff, so
+whoever can see the job's artifacts can read that code.
+
+**When the job fails.** It fails when the [team rules](#team-rules) block the merge request. If something else went wrong, like a comment
+that couldn't be posted, it ends with a warning (exit code 2) and doesn't stop the merge. To enforce the rules, turn on "Pipelines must succeed" in the project's
+merge request settings.
+
+Good to know: GitLab Free allows one reviewer per merge request, and groups can't be reviewers, so they are only mentioned.
+Only people who may edit the bot's comment (Maintainers) can tick the checklist. Merge requests from forks don't get the token, so there's no comment for those.
+
 ### Team rules
 
-Put the rules your team agrees on in `.reviewmap.json`, and the Action applies them to every pull request:
+Put the rules your team agrees on in `.reviewmap.json`, and the GitHub Action and the GitLab job apply them to every pull or merge request:
 
 ```json
 {
@@ -513,7 +566,7 @@ Put the rules your team agrees on in `.reviewmap.json`, and the Action applies t
 ```
 
 - **reviewers:** when a file matching `paths` changes and is rated at least `when` (default `high`), the Action asks those
-  people to review and names them in the comment. Use a GitHub login, or `org/team` for a team. The author is never asked.
+  people to review and names them in the comment. Use a GitHub or GitLab username, or `org/team` for a team. The author is never asked.
 - **checklists:** things to check by hand when matching files change. They show as tick boxes in the comment, and ticks
   stay ticked when the comment updates.
 - **block:** fail the check when the change is rated at least `level`, or the launch check, "Did the AI cheat?" or
@@ -612,7 +665,7 @@ Put a `.reviewmap.json` in the root of your repo. Every part is optional.
 | `team` | Reviewers to ask, checklists and block rules for pull requests. See [Team rules](#team-rules). |
 
 Rule ids are in [`src/core/rules.ts`](src/core/rules.ts) and [`src/core/cheat.ts`](src/core/cheat.ts), and every finding shows its id in `--format json`. Mistakes in the file are
-reported as warnings and the rest still applies. The CLI, MCP server, Action and web app all read it.
+reported as warnings and the rest still applies. The CLI, MCP server, Action, GitLab job and web app all read it.
 
 ### Watch one function
 
@@ -686,7 +739,7 @@ everywhere: the web app, the Action, the CLI and the MCP server share one engine
 
 The web app runs in your browser. Its Content-Security-Policy only allows connections to itself, GitHub, npm and PyPI
 (for PR and repo links, and package-name lookups), so your code can't be sent anywhere else. The launch check (web and CLI) and the seatbelt look package names up on npm and PyPI to catch made-up packages; only the names are sent, and `--offline` turns it off. `ship --url` sends ordinary GET requests to the site you name, and nothing else. Otherwise the CLI and MCP server only call GitHub when you pass `--pr`.
-The Action talks only to the GitHub API of your own repository.
+The Action talks only to the GitHub API of your own repository, and the GitLab job only to your own GitLab.
 
 ## Develop
 
@@ -696,7 +749,7 @@ cd reviewmap
 npm install
 npm run dev          # web app
 npm test
-npm run build:node   # CLI to lib/, Action to action/
+npm run build:node   # CLI to lib/, Action to action/, GitLab job to gitlab/
 npm run package:vscode   # the VS Code extension as a .vsix in vscode/
 ```
 

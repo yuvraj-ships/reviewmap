@@ -4,6 +4,7 @@
  */
 import type { Config } from './config.js';
 import type { ShipFinding } from './ship/types.js';
+import type { Finding, Report } from './types.js';
 import type { Watched } from './watch.js';
 
 export interface EmbeddedReport {
@@ -12,8 +13,10 @@ export interface EmbeddedReport {
   config: Config;
   /** Where the watched functions are, found with the files at hand. */
   watched?: Watched;
-  /** What was reviewed, like "owner/app#12". */
+  /** What was reviewed, like "owner/app#12" or "group/app!12". */
   label: string;
+  /** From GitLab, where it's called a merge request. */
+  mergeRequest?: boolean;
   /** Link back to the pull request. */
   url?: string;
   /** Its title and description, for the scope tab. */
@@ -35,4 +38,22 @@ export const EMPTY_SLOT = slot('null');
 export function embedReport(template: string, data: EmbeddedReport): string {
   if (template.split(EMPTY_SLOT).length !== 2) throw new Error('The report template is damaged: its data slot is missing.');
   return template.replace(EMPTY_SLOT, () => slot(JSON.stringify(data).replace(/</g, '\\u003c')));
+}
+
+/** Our texts say "pull request"; GitLab says "merge request". Code spans and link targets are left alone. */
+export function mergeRequestWords(text: string): string {
+  return text
+    .split(/(`[^`\n]*`|\]\([^)\n]*\))/)
+    .map((part, i) => (i % 2 ? part : part.replace(/\b([Pp])ull request/g, (_, p: string) => `${p === 'P' ? 'M' : 'm'}erge request`).replace(/(?<![\w/.-])PR(s?)(?![\w/-]|\.\w)/g, 'MR$1')))
+    .join('');
+}
+
+export function mergeRequestReport(r: Report): Report {
+  const finding = (f: Finding): Finding => ({ ...f, title: mergeRequestWords(f.title), why: mergeRequestWords(f.why), check: mergeRequestWords(f.check) });
+  return {
+    ...r,
+    files: r.files.map((f) => ({ ...f, findings: f.findings.map(finding) })),
+    prFindings: r.prFindings.map(finding),
+    checklist: r.checklist.map((c) => ({ ...c, check: mergeRequestWords(c.check) })),
+  };
 }

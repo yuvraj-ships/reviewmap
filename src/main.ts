@@ -18,7 +18,7 @@ import { decodeShared, SHARE_PREFIX } from './core/share.js';
 import { fromEntries, fromFileList, fromGitHub, parseRepo } from './ui/shipLoad.js';
 import { OWN_RULES_TEXT, raise, SITE, verdict as verdictText } from './core/summary.js';
 import { movesText } from './core/moved.js';
-import type { EmbeddedReport } from './core/embedded.js';
+import { mergeRequestReport, mergeRequestWords, type EmbeddedReport } from './core/embedded.js';
 import { detectCheats, type CheatReport } from './core/cheat.js';
 import { cheatSample, CHEAT_SAMPLE_TITLE } from './samples/cheat.js';
 import { renderCheatHome, renderCheatReport, type CheatDeps } from './ui/cheat.js';
@@ -62,6 +62,7 @@ let sinceOnly = false;
 const app = $('#app');
 /** Set in the HTML export (see core/embedded.ts): this page shows one report and nothing else. */
 const embedded = JSON.parse(document.getElementById('reviewmap-data')?.textContent || 'null') as EmbeddedReport | null;
+const words = embedded?.mergeRequest ? mergeRequestWords : (s: string) => s;
 const embeddedProblems = [...(embedded?.checks?.launch ?? []), ...(embedded?.checks?.breaks ?? [])];
 
 const LEVEL_LABEL: Record<Level, string> = { critical: 'Critical', high: 'Careful', medium: 'Look', low: 'Glance', skip: 'Skip' };
@@ -137,7 +138,8 @@ function load(text: string, label: string, extra: { config?: LoadedConfig; watch
 }
 
 function show(found: Report, text: string, label: string) {
-  const r = embeddedProblems.length ? raise(found, embeddedProblems) : found;
+  const raised = embeddedProblems.length ? raise(found, embeddedProblems) : found;
+  const r = embedded?.mergeRequest ? mergeRequestReport(raised) : raised;
   report = r;
   reportDiff = text;
   sourceLabel = label;
@@ -431,7 +433,7 @@ function renderReport() {
   const copyBtn = h('button', { className: 'btn primary', type: 'button' }, 'Copy checklist');
   copyBtn.addEventListener('click', () => void copy(checklistMarkdown(r), 'Checklist'));
   const newBtn = embedded
-    ? embedded.url && h('a', { className: 'btn', href: embedded.url, target: '_blank', rel: 'noopener' }, 'Open pull request')
+    ? embedded.url && h('a', { className: 'btn', href: embedded.url, target: '_blank', rel: 'noopener' }, words('Open pull request'))
     : h('button', { className: 'btn', type: 'button' }, 'New diff');
   if (newBtn && !embedded)
     newBtn.addEventListener('click', () => {
@@ -470,7 +472,7 @@ function renderReport() {
     'div',
     { className: 'tabs', role: 'tablist' },
     (['files', ...(embedded?.checks ? (['checks'] as const) : []), 'checklist', 'describe', 'split', 'scope'] as const).map((v) => {
-      const name = { files: 'Files', checks: `Launch check (${embeddedProblems.length})`, checklist: `Checklist (${r.checklist.length})`, describe: 'PR description', split: 'Split', scope: 'Scope' }[v];
+      const name = { files: 'Files', checks: `Launch check (${embeddedProblems.length})`, checklist: `Checklist (${r.checklist.length})`, describe: words('PR description'), split: 'Split', scope: 'Scope' }[v];
       const t = h('button', { type: 'button', role: 'tab', className: view === v ? 'on' : '', 'aria-selected': String(view === v) }, name);
       t.addEventListener('click', () => {
         view = v;
@@ -632,7 +634,7 @@ function filePanel(r: Report): HTMLElement {
 function panelFor(r: Report): HTMLElement {
   switch (view) {
     case 'checks':
-      return checksPanel(embedded!.checks!, copy, (path) => (r.files.some((f) => f.file.path === path) ? () => select(path) : undefined));
+      return checksPanel(embedded!.checks!, copy, (path) => (r.files.some((f) => f.file.path === path) ? () => select(path) : undefined), words);
     case 'checklist':
       return checklistPanel(r);
     case 'describe':
@@ -655,7 +657,7 @@ function checklistPanel(r: Report): HTMLElement {
   return h(
     'section',
     { className: 'file-panel checklist' },
-    h('header', { className: 'fp-head' }, h('p', { className: 'muted small' }, 'Things to verify before approving. Paste it into the PR so the author can tick them off too.'), copyBtn),
+    h('header', { className: 'fp-head' }, h('p', { className: 'muted small' }, words('Things to verify before approving. Paste it into the PR so the author can tick them off too.')), copyBtn),
     r.checklist.length
       ? h(
           'ul',
@@ -998,7 +1000,7 @@ addEventListener('drop', (e) => {
 function openEmbedded(e: EmbeddedReport) {
   document.body.classList.add('embedded');
   const ok = load(e.diff, e.label, { config: loadConfig(JSON.stringify(e.config)), watched: e.watched, since: e.since, task: e.task, branches: e.branches });
-  if (!ok) app.replaceChildren(h('section', { className: 'report wrap' }, h('h1', { className: 'verdict' }, 'This pull request changes no files.')));
+  if (!ok) app.replaceChildren(h('section', { className: 'report wrap' }, h('h1', { className: 'verdict' }, words('This pull request changes no files.'))));
 }
 
 if (embedded) openEmbedded(embedded);

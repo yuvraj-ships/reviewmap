@@ -43,7 +43,8 @@ npm run dev
 
 - `src/core`: the engine (diff parser, rules, scoring). Shared by everything else, with no browser or Node APIs.
 - `src/main.ts`: the web app.
-- `src/node`: the CLI, MCP server and GitHub Action.
+- `src/node`: the CLI, MCP server, GitHub Action and GitLab job.
+- `gitlab`: what the GitLab job runs: the built script and the CI template. The map page it fills in is `action/report.html`.
 - `extension`: the browser extension, plain JavaScript with no build step.
 
-If you change anything the Action uses, run `npm run build:node` and commit `action/index.mjs` too. CI checks that it's up to date.
+If you change anything the Action, the GitLab job or the web app uses, run `npm run build:node` and commit `action/` and `gitlab/` too. CI checks that they're up to date.
